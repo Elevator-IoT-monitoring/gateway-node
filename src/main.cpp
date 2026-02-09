@@ -4,12 +4,14 @@
 #include "SW.hpp"
 #include "wifi.hpp"
 
+#define FIREBASE_DATABASE_URL "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
+
 void setup()
 {
 	Serial.begin(115200);
 
 	cli::setup();
-	firebase::setup();
+	firebase::setup(FIREBASE_DATABASE_URL);
 	LED::setup();
 	wifi::setup();
 
@@ -23,13 +25,18 @@ void setup()
 			{
 				if (arguments[0] == "info")
 				{
+					bool connected = wifi::isConnected();
 					Serial.printf(
 						"Wi-Fi prefs: { SSID: '%s', Password: '%s' }\n"
 						"Wi-Fi status: %s\n",
 						wifi::getSSID().c_str(),
 						wifi::getPassword().c_str(),
-						wifi::isConnected() ? "Connected." : "Not connected."
+						connected ? "Connected." : "Not connected."
 					);
+					if (connected)
+					{
+						Serial.printf("Wi-Fi IP: %s\n", WiFi.localIP().toString().c_str());
+					}
 					valid = true;
 				}
 				else if (arguments[0] == "reset")
@@ -71,7 +78,7 @@ void setup()
 	{
 		if (!wifi::isConnected())
 		{
-			Serial.printf("Will not process firebase command: Wi-Fi connection is down.");
+			Serial.printf("Will not process firebase command: Wi-Fi connection is down.\n");
 			return;
 		}
 
@@ -83,7 +90,8 @@ void setup()
 			{
 				String route = arguments[0];
 				String value = firebase::read(route);
-				Serial.printf("Read from route '%s': '%s'", route, value);
+				Serial.printf("Read from route '%s': '%s'\n", route, value);
+				valid = true;
 				break;
 			}
 			case 2:
@@ -91,6 +99,7 @@ void setup()
 				String route = arguments[0];
 				String value = arguments[1];
 				firebase::write(route, value);
+				valid = true;
 				break;
 			}
 		}

@@ -1,17 +1,16 @@
 #include "wifi.hpp"
 
+#include <Preferences.h>
+
 #define PREFS_KEY_WIFI_SSID "wifi_ssid"
 #define PREFS_KEY_WIFI_PASS "wifi_pass"
 
 #define WIFI_RECONNECT_PERIOD_MS 5000
 
-Preferences wifi::prefs;
-
-static WiFiClientSecure client;
+static Preferences prefs;
 
 void wifi::setup()
 {
-	client.setInsecure();
 	prefs.begin("wifi");
 }
 

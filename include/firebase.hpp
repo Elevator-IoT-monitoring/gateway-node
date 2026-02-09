@@ -4,7 +4,7 @@
 
 namespace firebase
 {
-	void setup();
+	void setup(const String &databaseURL);
 	void loop();
 	String read(const String &route);
 	void write(const String &route, const String &value);
