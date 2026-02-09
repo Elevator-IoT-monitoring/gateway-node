@@ -1,6 +1,28 @@
 <div align="center">
 	<h1>Gateway Node</h1>
-	<div style="font-size: 50px">
-		ദ്ദി(ᵔᗜᵔ)
-	</div>
+	ദ്ദി(ᵔᗜᵔ)
 </div>
+
+## Commands used during development
+> PlatformIO Core (CLI) is required for the following Makefile recipes.
+
+### Build program
+```
+make build
+```
+> Typing `make` alone also works, as it is the default goal.
+
+### Upload built program to board
+```
+make upload
+```
+
+### Monitor the board
+```
+make monitor
+```
+
+### Clean built program
+```
+make clean
+```
