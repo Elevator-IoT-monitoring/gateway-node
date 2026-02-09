@@ -1,0 +1,117 @@
+#include "cli.hpp"
+#include "firebase.hpp"
+#include "LED.hpp"
+#include "SW.hpp"
+#include "wifi.hpp"
+
+void setup()
+{
+	Serial.begin(115200);
+
+	cli::setup();
+	firebase::setup();
+	LED::setup();
+	wifi::setup();
+
+	cli::addCommand("wifi", [&](CommandArguments arguments)
+	{
+		bool valid = false;
+
+		switch (arguments.size())
+		{
+			case 1:
+			{
+				if (arguments[0] == "info")
+				{
+					Serial.printf(
+						"Wi-Fi prefs: { SSID: '%s', Password: '%s' }\n"
+						"Wi-Fi status: %s\n",
+						wifi::getSSID().c_str(),
+						wifi::getPassword().c_str(),
+						wifi::isConnected() ? "Connected." : "Not connected."
+					);
+					valid = true;
+				}
+				else if (arguments[0] == "reset")
+				{
+					wifi::reset();
+					valid = true;
+				}
+				break;
+			}
+			case 2:
+			{
+				if (arguments[0] == "ssid")
+				{
+					wifi::setSSID(arguments[1]);
+					valid = true;
+				}
+				else if (arguments[0] == "pass")
+				{
+					wifi::setPassword(arguments[1]);
+					valid = true;
+				}
+				break;
+			}
+		}
+
+		if (!valid)
+		{
+			Serial.printf(
+				"Usage:\n"
+				"  wifi info            Print Wi-Fi info.\n"
+				"  wifi reset           Reset Wi-Fi preferences.\n"
+				"  wifi ssid <value>    Set   Wi-Fi SSID.\n"
+				"  wifi pass <value>    Set   Wi-Fi password.\n"
+			);
+		}
+	});
+
+	cli::addCommand("firebase", [&](CommandArguments arguments)
+	{
+		if (!wifi::isConnected())
+		{
+			Serial.printf("Will not process firebase command: Wi-Fi connection is down.");
+			return;
+		}
+
+		bool valid = false;
+
+		switch (arguments.size())
+		{
+			case 1:
+			{
+				String route = arguments[0];
+				String value = firebase::read(route);
+				Serial.printf("Read from route '%s': '%s'", route, value);
+				break;
+			}
+			case 2:
+			{
+				String route = arguments[0];
+				String value = arguments[1];
+				firebase::write(route, value);
+				break;
+			}
+		}
+
+		if (!valid)
+		{
+			Serial.printf(
+				"Usage:\n"
+				"  firebase <route>            Reads from <route>.\n"
+				"  firebase <route> <value>    Writes <value> on <route>.\n"
+			);
+		}
+	});
+}
+
+void loop()
+{
+	cli::loop();
+	firebase::loop();
+	SW::loop();
+	wifi::loop();
+
+	LED::write(wifi::isConnected() ? ~0 : 0);
+}
