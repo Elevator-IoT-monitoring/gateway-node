@@ -1,3 +1,4 @@
+#include "BLE.hpp"
 #include "cli.hpp"
 #include "firebase.hpp"
 #include "LED.hpp"
@@ -6,7 +7,47 @@
 
 #define FIREBASE_DATABASE_URL "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
 
-void cliAddCommands()
+void addCommands();
+
+void setup()
+{
+	Serial.begin(115200);
+
+	BLE::setup(
+		"Elevator_Gateway_Node",
+		"00000000-0000-0000-0000-000000000000",
+		"00000000-0000-0000-0000-000000000000"
+	);
+	cli::setup();
+	firebase::setup(FIREBASE_DATABASE_URL);
+	LED::setup();
+	SW::setup();
+	wifi::setup();
+
+	addCommands();
+}
+
+void loop()
+{
+	BLE::loop();
+	cli::loop();
+	firebase::loop();
+	SW::loop();
+	wifi::loop();
+
+	LED::write(wifi::isConnected() ? ~0 : 0);
+
+	if (SW::A.newlyPressed)
+	{
+		Serial.println("Switch A Pressed.");
+	}
+	if (SW::B.newlyPressed)
+	{
+		Serial.println("Switch B Pressed.");
+	}
+}
+
+void addCommands()
 {
 	cli::addCommand("wifi", [&](CommandArguments arguments)
 	{
@@ -106,36 +147,4 @@ void cliAddCommands()
 			);
 		}
 	});
-}
-
-void setup()
-{
-	Serial.begin(115200);
-
-	cli::setup();
-	firebase::setup(FIREBASE_DATABASE_URL);
-	LED::setup();
-	SW::setup();
-	wifi::setup();
-
-	cliAddCommands();
-}
-
-void loop()
-{
-	cli::loop();
-	firebase::loop();
-	SW::loop();
-	wifi::loop();
-
-	LED::write(wifi::isConnected() ? ~0 : 0);
-
-	if (SW::A.newlyPressed)
-	{
-		Serial.println("Switch A Pressed.");
-	}
-	if (SW::B.newlyPressed)
-	{
-		Serial.println("Switch B Pressed.");
-	}
 }

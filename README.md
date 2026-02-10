@@ -3,6 +3,9 @@
 	ദ്ദി(ᵔᗜᵔ)
 </div>
 
+## Testing BLE (Bluetooth Low Energy)
+The mobile app `nRF Connect` works well from our experience.
+
 ## Commands used during development
 > PlatformIO Core (CLI) is required for the following Makefile recipes.
 
