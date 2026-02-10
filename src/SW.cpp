@@ -8,6 +8,12 @@
 Press SW::A;
 Press SW::B;
 
+void SW::setup()
+{
+	pinMode(PIN_SWITCH_A, INPUT);
+	pinMode(PIN_SWITCH_B, INPUT);
+}
+
 void SW::loop()
 {
 	A.update(digitalRead(PIN_SWITCH_A) == HIGH);
