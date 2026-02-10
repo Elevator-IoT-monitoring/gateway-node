@@ -25,10 +25,10 @@ void wifi::loop()
 	if (elapsed < WIFI_RECONNECT_PERIOD_MS) return;
 
 	String SSID = getSSID();
-	if (!SSID.isEmpty())
-	{
-		WiFi.begin(SSID, getPassword());
-	}
+
+	if (SSID.isEmpty()) return;
+
+	WiFi.begin(SSID, getPassword());
 
 	last_connection_attempt_timestamp_ms = millis();
 }

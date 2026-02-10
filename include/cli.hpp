@@ -11,5 +11,6 @@ namespace cli
 {
 	void setup();
 	void loop();
-	void addCommand(std::string name, CommandCallback callback);
+	void addCommand(String name, CommandCallback callback);
+	void processCommandLine(String commandLine);
 }

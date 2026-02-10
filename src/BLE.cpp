@@ -1,36 +1,41 @@
 #include "BLE.hpp"
 
-#include <Arduino.h>
-#include <BLEDevice.h>
-#include <BLEServer.h>
-#include <BLEUtils.h>
-
-class CustomCallbacks : public BLECharacteristicCallbacks
+struct CustomCallbacks : public BLECharacteristicCallbacks
 {
+	std::function<void(String)> writeCallback;
+
+	CustomCallbacks(std::function<void(String)> writeCallback)
+	{
+		this->writeCallback = writeCallback;
+	}
+
 	void onWrite(BLECharacteristic *characteristic) override
 	{
-		String value = characteristic->getValue().c_str();
-		Serial.printf("Value: '%s'\n", value.c_str());
+		if (!writeCallback) return;
+		writeCallback(characteristic->getValue().c_str());
 	}
 };
 
-void BLE::setup(const char *serverName, const char *serviceUUID, const char *characteristicUUID)
+void BLE::setup(const char *serverName, const char *serviceUUID, const std::vector<CharacteristicConfig> configs)
 {
 	BLEDevice::init(serverName);
 	BLEServer *server = BLEDevice::createServer();
 	BLEService *service = server->createService(serviceUUID);
 
-	uint32_t flags = 0;
-	flags |= BLECharacteristic::PROPERTY_READ;
-	flags |= BLECharacteristic::PROPERTY_WRITE;
-	flags |= BLECharacteristic::PROPERTY_NOTIFY;
-	BLECharacteristic *characteristic = service->createCharacteristic(characteristicUUID, flags);
+	for (const CharacteristicConfig &config : configs)
+	{
+		uint32_t flags = 0;
+		if (config.writeCallback)
+		{
+			flags |= BLECharacteristic::PROPERTY_WRITE;
+		}
+		BLECharacteristic *characteristic = service->createCharacteristic(config.UUID, flags);
+		characteristic->setCallbacks(new CustomCallbacks(config.writeCallback));
+	}
 
-	characteristic->setCallbacks(new CustomCallbacks());
 	service->start();
 
-	BLEAdvertising *advertising = BLEDevice::getAdvertising();
-	advertising->start();
+	BLEDevice::getAdvertising()->start();
 }
 
 void BLE::loop()

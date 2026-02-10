@@ -13,10 +13,18 @@ void setup()
 {
 	Serial.begin(115200);
 
+	BLE::CharacteristicConfig remoteCLI;
+	remoteCLI.UUID = "feedfeed-feed-feed-feed-feedfeedfeed";
+	remoteCLI.writeCallback = [&](String commandLine)
+	{
+		Serial.printf("Received remote command line: '%s'\n", commandLine.c_str());
+		cli::processCommandLine(commandLine);
+	};
+
 	BLE::setup(
 		"Elevator_Gateway_Node",
-		"00000000-0000-0000-0000-000000000000",
-		"00000000-0000-0000-0000-000000000000"
+		"beefbeef-beef-beef-beef-beefbeefbeef",
+		{ remoteCLI }
 	);
 	cli::setup();
 	firebase::setup(FIREBASE_DATABASE_URL);
