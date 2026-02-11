@@ -1,0 +1,18 @@
+#pragma once
+
+#include <Arduino.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLEUtils.h>
+
+namespace BLE
+{
+	struct CharacteristicConfig
+	{
+		const char *UUID = "";
+		std::function<void(String)> writeCallback = nullptr;
+	};
+
+	void setup(const char *serverName, const char *serviceUUID, const std::vector<CharacteristicConfig> configs);
+	void loop();
+}

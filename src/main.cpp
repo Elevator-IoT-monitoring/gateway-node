@@ -1,0 +1,158 @@
+#include "BLE.hpp"
+#include "cli.hpp"
+#include "firebase.hpp"
+#include "LED.hpp"
+#include "SW.hpp"
+#include "wifi.hpp"
+
+#define FIREBASE_DATABASE_URL "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
+
+void addCommands();
+
+void setup()
+{
+	Serial.begin(115200);
+
+	BLE::CharacteristicConfig remoteCLI;
+	remoteCLI.UUID = "feedfeed-feed-feed-feed-feedfeedfeed";
+	remoteCLI.writeCallback = [&](String commandLine)
+	{
+		Serial.printf("Received remote command line: '%s'\n", commandLine.c_str());
+		cli::processCommandLine(commandLine);
+	};
+
+	BLE::setup(
+		"Elevator_Gateway_Node",
+		"beefbeef-beef-beef-beef-beefbeefbeef",
+		{ remoteCLI }
+	);
+	cli::setup();
+	firebase::setup(FIREBASE_DATABASE_URL);
+	LED::setup();
+	SW::setup();
+	wifi::setup();
+
+	addCommands();
+}
+
+void loop()
+{
+	BLE::loop();
+	cli::loop();
+	firebase::loop();
+	SW::loop();
+	wifi::loop();
+
+	LED::write(wifi::isConnected() ? ~0 : 0);
+
+	if (SW::A.newlyPressed)
+	{
+		Serial.println("Switch A Pressed.");
+	}
+	if (SW::B.newlyPressed)
+	{
+		Serial.println("Switch B Pressed.");
+	}
+}
+
+void addCommands()
+{
+	cli::addCommand("wifi", [&](CommandArguments arguments)
+	{
+		bool valid = false;
+
+		switch (arguments.size())
+		{
+			case 1:
+			{
+				if (arguments[0] == "info")
+				{
+					bool connected = wifi::isConnected();
+					Serial.printf(
+						"Wi-Fi prefs: { SSID: '%s', Password: '%s' }\n"
+						"Wi-Fi status: %s\n",
+						wifi::getSSID().c_str(),
+						wifi::getPassword().c_str(),
+						connected ? "Connected." : "Not connected."
+					);
+					if (connected)
+					{
+						Serial.printf("Wi-Fi IP: %s\n", WiFi.localIP().toString().c_str());
+					}
+					valid = true;
+				}
+				else if (arguments[0] == "reset")
+				{
+					wifi::reset();
+					valid = true;
+				}
+				break;
+			}
+			case 2:
+			{
+				if (arguments[0] == "ssid")
+				{
+					wifi::setSSID(arguments[1]);
+					valid = true;
+				}
+				else if (arguments[0] == "pass")
+				{
+					wifi::setPassword(arguments[1]);
+					valid = true;
+				}
+				break;
+			}
+		}
+
+		if (!valid)
+		{
+			Serial.printf(
+				"Usage:\n"
+				"  wifi info            Print Wi-Fi info.\n"
+				"  wifi reset           Reset Wi-Fi preferences.\n"
+				"  wifi ssid <value>    Set   Wi-Fi SSID.\n"
+				"  wifi pass <value>    Set   Wi-Fi password.\n"
+			);
+		}
+	});
+
+	cli::addCommand("firebase", [&](CommandArguments arguments)
+	{
+		if (!wifi::isConnected())
+		{
+			Serial.printf("Will not process firebase command: Wi-Fi connection is down.\n");
+			return;
+		}
+
+		bool valid = false;
+
+		switch (arguments.size())
+		{
+			case 1:
+			{
+				String route = arguments[0];
+				String value = firebase::read(route);
+				Serial.printf("Read from route '%s': '%s'\n", route, value);
+				valid = true;
+				break;
+			}
+			case 2:
+			{
+				String route = arguments[0];
+				String value = arguments[1];
+				firebase::write(route, value);
+				valid = true;
+				break;
+			}
+		}
+
+		if (!valid)
+		{
+			Serial.printf(
+				"Usage:\n"
+				"  firebase <route>            Reads from <route>.\n"
+				"  firebase <route> <value>    Writes <value> on <route>.\n"
+			);
+		}
+	});
+}
