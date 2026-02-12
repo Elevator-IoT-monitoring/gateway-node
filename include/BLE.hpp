@@ -10,6 +10,7 @@ namespace BLE
 	struct CharacteristicConfig
 	{
 		const char *UUID = "";
+		std::function<String()> readCallback = nullptr;
 		std::function<void(String)> writeCallback = nullptr;
 	};
 
