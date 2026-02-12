@@ -24,7 +24,11 @@ void setup()
 	};
 
 	BLE::CharacteristicConfig sensingNode;
-	sensingNode.UUID = "00000000-0000-0000-0000-000000000000";
+	sensingNode.UUID = "12341234-1234-1234-1234-123412341234";
+	sensingNode.readCallback = [&]()
+	{
+		return "The server says hello.";
+	};
 	sensingNode.writeCallback = [&](String message)
 	{
 		Serial.printf("Received from sensing node: '%s'\n", message.c_str());
