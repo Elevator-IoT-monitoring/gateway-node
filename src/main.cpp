@@ -9,6 +9,8 @@
 
 #define FIREBASE_DATABASE_URL "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
 
+#define TEMPORARY_BUTTON_COUNTER_ROUTE "/button_counter"
+
 void addCommands();
 
 void setup()
@@ -57,10 +59,12 @@ void loop()
 	if (SW::A.newlyPressed)
 	{
 		Serial.println("Switch A Pressed.");
+		firebase::write(TEMPORARY_BUTTON_COUNTER_ROUTE, firebase::read<int>(TEMPORARY_BUTTON_COUNTER_ROUTE) + 1);
 	}
 	if (SW::B.newlyPressed)
 	{
 		Serial.println("Switch B Pressed.");
+		firebase::write(TEMPORARY_BUTTON_COUNTER_ROUTE, firebase::read<int>(TEMPORARY_BUTTON_COUNTER_ROUTE) - 1);
 	}
 }
 
@@ -140,7 +144,7 @@ void addCommands()
 			case 1:
 			{
 				String route = arguments[0];
-				String value = firebase::read(route);
+				String value = firebase::read<String>(route);
 				Serial.printf("Read from route '%s': '%s'\n", route.c_str(), value.c_str());
 				valid = true;
 				break;

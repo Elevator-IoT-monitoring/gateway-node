@@ -1,16 +1,9 @@
 #include "firebase.hpp"
 
-#define ENABLE_DATABASE
-#include <FirebaseClient.h>
-
-#include <WiFi.h>
-#include <WiFiClientSecure.h>
-
-static FirebaseApp      app;
-static RealtimeDatabase db;
-static AsyncResult      dbResult;
-static WiFiClientSecure sslClient;
-static AsyncClientClass asyncClient(sslClient);
+FirebaseApp      firebase::app;
+RealtimeDatabase firebase::db;
+WiFiClientSecure firebase::sslClient;
+AsyncClientClass firebase::asyncClient(sslClient);
 
 void firebase::setup(const String &databaseURL)
 {
@@ -24,14 +17,4 @@ void firebase::setup(const String &databaseURL)
 void firebase::loop()
 {
 	app.loop();
-}
-
-String firebase::read(const String &route)
-{
-	return db.get<String>(asyncClient, route);
-}
-
-void firebase::write(const String &route, const String &value)
-{
-	db.set<String>(asyncClient, route, value);
 }
