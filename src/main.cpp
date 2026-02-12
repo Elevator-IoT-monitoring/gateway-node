@@ -5,6 +5,8 @@
 #include "SW.hpp"
 #include "wifi.hpp"
 
+#define BLE_SERVER_NAME "Elevator_Gateway_Node"
+
 #define FIREBASE_DATABASE_URL "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
 
 void addCommands();
@@ -21,10 +23,17 @@ void setup()
 		cli::processCommandLine(commandLine);
 	};
 
+	BLE::CharacteristicConfig sensingNode;
+	sensingNode.UUID = "00000000-0000-0000-0000-000000000000";
+	sensingNode.writeCallback = [&](String message)
+	{
+		Serial.printf("Received from sensing node: '%s'\n", message.c_str());
+	};
+
 	BLE::setup(
-		"Elevator_Gateway_Node",
+		BLE_SERVER_NAME,
 		"beefbeef-beef-beef-beef-beefbeefbeef",
-		{ remoteCLI }
+		{ remoteCLI, sensingNode }
 	);
 	cli::setup();
 	firebase::setup(FIREBASE_DATABASE_URL);
@@ -132,7 +141,7 @@ void addCommands()
 			{
 				String route = arguments[0];
 				String value = firebase::read(route);
-				Serial.printf("Read from route '%s': '%s'\n", route, value);
+				Serial.printf("Read from route '%s': '%s'\n", route.c_str(), value.c_str());
 				valid = true;
 				break;
 			}

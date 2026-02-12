@@ -35,7 +35,9 @@ void BLE::setup(const char *serverName, const char *serviceUUID, const std::vect
 
 	service->start();
 
-	BLEDevice::getAdvertising()->start();
+	BLEAdvertising *advertising = BLEDevice::getAdvertising();
+	advertising->addServiceUUID(serviceUUID);
+	advertising->start();
 }
 
 void BLE::loop()
