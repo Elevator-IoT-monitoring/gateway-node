@@ -6,6 +6,8 @@
 #include "SW.hpp"
 #include "wifi.hpp"
 
+#include <float.h>
+
 #define BLE_SERVER_NAME "Elevator_Gateway_Node"
 
 #define FIREBASE_DATABASE_URL "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
@@ -13,6 +15,36 @@
 #define TEMPORARY_BUTTON_COUNTER_ROUTE "/button_counter"
 
 void addCommands();
+
+float get_pressure_average(int floor)
+{
+	switch (floor)
+	{
+		case 2: return 99860.828125;
+		case 3: return 99820.281250;
+		case 4: return 99781.164062;
+		case 5: return 99748.960938;
+		case 6: return 99712.375000;
+		case 7: return 99680.265625;
+		default: return 0;
+	}
+}
+
+int get_current_floor_from_pressure(float pressure)
+{
+	float closest_dist = FLT_MAX;
+	int closest_floor = 0;
+	for (int floor = 2; floor <= 7; floor++)
+	{
+		float dist = fabs(pressure - get_pressure_average(floor));
+		if (dist < closest_dist)
+		{
+			closest_dist = dist;
+			closest_floor = floor;
+		}
+	}
+	return closest_floor;
+}
 
 void setup()
 {
@@ -73,6 +105,8 @@ void loop()
 		Serial.println("Switch B Pressed.");
 		firebase::write(TEMPORARY_BUTTON_COUNTER_ROUTE, firebase::read<int>(TEMPORARY_BUTTON_COUNTER_ROUTE) - 1);
 	}
+
+	Serial.printf("Current floor: %i\n", get_current_floor_from_pressure(Pressure::read()));
 }
 
 void addCommands()
@@ -187,6 +221,52 @@ void addCommands()
 		else
 		{
 			Serial.printf("Pressure (Pa): %f\n", pressure_reading);
+		}
+	});
+
+	cli::addCommand("measure_floor", [&](CommandArguments arguments)
+	{
+		if (arguments.size() != 3)
+		{
+			Serial.printf(
+				"Usage:\n"
+				"  "
+				"measure_floor <nof_measurements> <ms_between_measurements> <floor_number>"
+				"    "
+				"Measure average pressure on a floor.\n"
+			);
+			return;
+		}
+
+		int nof_measurements        = arguments[0].toInt();
+		int ms_between_measurements = arguments[1].toInt();
+		int floor_number            = arguments[2].toInt();
+
+		Serial.printf("Number of measurements: %i\n", nof_measurements);
+		Serial.printf("Duration between measurements (ms): %i\n", ms_between_measurements);
+		Serial.printf("Floor Number: %i\n", floor_number);
+
+		float sum = 0;
+		int nof_errors = 0;
+
+		for (int i = 0; i < nof_measurements; i++)
+		{
+			bool error;
+			float pressure_reading = Pressure::read(&error);
+			nof_errors += error ? 1 : 0;
+			sum += pressure_reading;
+			delay(ms_between_measurements);
+		}
+
+		if (nof_errors == nof_measurements)
+		{
+			Serial.printf("All pressure measurements were invalid.\n");
+		}
+		else
+		{
+			float average = sum / (nof_measurements - nof_errors);
+			Serial.printf("Errors: %i\n", nof_errors);
+			Serial.printf("Average for floor #%i: %f\n", floor_number, average);
 		}
 	});
 }

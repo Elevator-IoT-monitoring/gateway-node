@@ -16,9 +16,15 @@ void Pressure::setup()
 	pressureSensor.beginI2C(BMP581_I2C_ADDRESS_DEFAULT);
 }
 
+float Pressure::read()
+{
+	bool error;
+	return Pressure::read(&error);
+}
+
 float Pressure::read(bool *error)
 {
-	bmp5_sensor_data pressureSensorData;
+	bmp5_sensor_data pressureSensorData = { 0, 0 };
 	int8_t status = pressureSensor.getSensorData(&pressureSensorData);
 	*error = (status != BMP5_OK);
 	return pressureSensorData.pressure;
