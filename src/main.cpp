@@ -2,6 +2,7 @@
 #include "cli.hpp"
 #include "firebase.hpp"
 #include "LED.hpp"
+#include "Pressure.hpp"
 #include "SW.hpp"
 #include "wifi.hpp"
 
@@ -41,9 +42,11 @@ void setup()
 		"beefbeef-beef-beef-beef-beefbeefbeef",
 		{ remoteCLI, sensingNode }
 	);
+
 	cli::setup();
 	firebase::setup(FIREBASE_DATABASE_URL);
 	LED::setup();
+	Pressure::setup();
 	SW::setup();
 	wifi::setup();
 
@@ -170,6 +173,20 @@ void addCommands()
 				"  firebase <route>            Reads from <route>.\n"
 				"  firebase <route> <value>    Writes <value> on <route>.\n"
 			);
+		}
+	});
+
+	cli::addCommand("pressure", [&](CommandArguments arguments)
+	{
+		bool sensor_error;
+		float pressure_reading = Pressure::read(&sensor_error);
+		if (sensor_error)
+		{
+			Serial.printf("Error reading pressure data.\n");
+		}
+		else
+		{
+			Serial.printf("Pressure (Pa): %f\n", pressure_reading);
 		}
 	});
 }
