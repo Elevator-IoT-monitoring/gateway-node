@@ -191,19 +191,7 @@ void addCommands()
 
 	cli::addCommand("floors_learn", [&](CommandInfo info)
 	{
-		if (info.arguments.size() != 1)
-		{
-			Serial.printf("Usage:" "\n");
-			Serial.printf("  ");
-			Serial.printf("%s <firstFloorNumber>", info.name);
-			Serial.printf("    ");
-			Serial.printf("Learn floor pressure distributions, starting from the first floor number as specified.");
-			Serial.printf("\n");
-			return;
-		}
-
-		int firstFloorNumber = info.arguments[0].toInt();
-
+		int firstFloorNumber = info.arguments.size() > 0 ? info.arguments[0].toInt() : 1;
 		FloorDetector::learn(firstFloorNumber);
 	});
 
@@ -214,7 +202,8 @@ void addCommands()
 
 	cli::addCommand("detect_floor", [&](CommandInfo info)
 	{
-		static float testThreshold = 8.807468393511947;
+		// static float testThreshold = 8.807468393511947;
+		static float testThreshold = 20.0;
 
 		for (;;)
 		{
