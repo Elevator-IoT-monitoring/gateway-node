@@ -16,4 +16,5 @@ namespace FloorDetector
 	void loop();
 	void learn(int firstFloorNumber);
 	void print();
+	int detectFloor(float pressure, float testThreshold);
 }

@@ -26,3 +26,9 @@ ML::NormalDist::NormalDist(const std::vector<float> &sample)
 	this->mean = static_cast<float>(mean);
 	this->variance = (n > 1) ? static_cast<float>(squared_deviation_sum / (n - 1)) : 0.0f;
 }
+
+float ML::anomalyTestStatistic(float sample, float mean, float variance)
+{
+	float delta = sample - mean;
+	return (delta * delta) / variance;
+}

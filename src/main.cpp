@@ -189,13 +189,13 @@ void addCommands()
 		}
 	});
 
-	cli::addCommand("learn_floors", [&](CommandInfo info)
+	cli::addCommand("floors_learn", [&](CommandInfo info)
 	{
 		if (info.arguments.size() != 1)
 		{
 			Serial.printf("Usage:" "\n");
 			Serial.printf("  ");
-			Serial.printf("learn_floors <firstFloorNumber>");
+			Serial.printf("%s <firstFloorNumber>", info.name);
 			Serial.printf("    ");
 			Serial.printf("Learn floor pressure distributions, starting from the first floor number as specified.");
 			Serial.printf("\n");
@@ -207,8 +207,26 @@ void addCommands()
 		FloorDetector::learn(firstFloorNumber);
 	});
 
-	cli::addCommand("print_floors", [&](CommandInfo info)
+	cli::addCommand("floors_dists", [&](CommandInfo info)
 	{
 		FloorDetector::print();
+	});
+
+	cli::addCommand("detect_floor", [&](CommandInfo info)
+	{
+		static float testThreshold = 8.807468393511947;
+
+		for (;;)
+		{
+			SW::loop();
+
+			if (SW::B.newlyPressed) break;
+
+			float pressureReading = Pressure::read();
+			int floor = FloorDetector::detectFloor(pressureReading, testThreshold);
+			Serial.printf("Pressure      : %f\n", pressureReading);
+			Serial.printf("Current floor : %i\n", floor);
+			Serial.printf("Press B if you want to break.\n");
+		}
 	});
 }

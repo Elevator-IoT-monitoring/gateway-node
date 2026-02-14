@@ -87,3 +87,19 @@ void FloorDetector::print()
 		Serial.printf("[Floor %i] normalDist: { mean: %f, variance: %f }\n", state.firstFloorNumber + i, dist.mean, dist.variance);
 	}
 }
+
+int FloorDetector::detectFloor(float pressure, float testThreshold)
+{
+	for (size_t i = 0; i < state.floorDists.size(); i++)
+	{
+		ML::NormalDist dist = state.floorDists[i];
+		float testStatistic = ML::anomalyTestStatistic(pressure, dist.mean, dist.variance);
+		bool isAnomaly = testStatistic > testThreshold;
+		if (!isAnomaly)
+		{
+			return state.firstFloorNumber + i;
+		}
+	}
+
+	return -1;
+}
