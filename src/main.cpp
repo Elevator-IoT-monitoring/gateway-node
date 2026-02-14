@@ -80,15 +80,15 @@ void loop()
 
 void addCommands()
 {
-	cli::addCommand("wifi", [&](CommandArguments arguments)
+	cli::addCommand("wifi", [&](CommandInfo info)
 	{
 		bool valid = false;
 
-		switch (arguments.size())
+		switch (info.arguments.size())
 		{
 			case 1:
 			{
-				if (arguments[0] == "info")
+				if (info.arguments[0] == "info")
 				{
 					bool connected = wifi::isConnected();
 					Serial.printf(
@@ -104,7 +104,7 @@ void addCommands()
 					}
 					valid = true;
 				}
-				else if (arguments[0] == "reset")
+				else if (info.arguments[0] == "reset")
 				{
 					wifi::reset();
 					valid = true;
@@ -113,14 +113,14 @@ void addCommands()
 			}
 			case 2:
 			{
-				if (arguments[0] == "ssid")
+				if (info.arguments[0] == "ssid")
 				{
-					wifi::setSSID(arguments[1]);
+					wifi::setSSID(info.arguments[1]);
 					valid = true;
 				}
-				else if (arguments[0] == "pass")
+				else if (info.arguments[0] == "pass")
 				{
-					wifi::setPassword(arguments[1]);
+					wifi::setPassword(info.arguments[1]);
 					valid = true;
 				}
 				break;
@@ -129,17 +129,15 @@ void addCommands()
 
 		if (!valid)
 		{
-			Serial.printf(
-				"Usage:\n"
-				"  wifi info            Print Wi-Fi info.\n"
-				"  wifi reset           Reset Wi-Fi preferences.\n"
-				"  wifi ssid <value>    Set   Wi-Fi SSID.\n"
-				"  wifi pass <value>    Set   Wi-Fi password.\n"
-			);
+			Serial.printf("Usage:"                                        "\n");
+			Serial.printf("  %s info            Print Wi-Fi info."        "\n", info.name);
+			Serial.printf("  %s reset           Reset Wi-Fi preferences." "\n", info.name);
+			Serial.printf("  %s ssid <value>    Set   Wi-Fi SSID."        "\n", info.name);
+			Serial.printf("  %s pass <value>    Set   Wi-Fi password."    "\n", info.name);
 		}
 	});
 
-	cli::addCommand("firebase", [&](CommandArguments arguments)
+	cli::addCommand("firebase", [&](CommandInfo info)
 	{
 		if (!wifi::isConnected())
 		{
@@ -149,11 +147,11 @@ void addCommands()
 
 		bool valid = false;
 
-		switch (arguments.size())
+		switch (info.arguments.size())
 		{
 			case 1:
 			{
-				String route = arguments[0];
+				String route = info.arguments[0];
 				String value = firebase::read<String>(route);
 				Serial.printf("Read from route '%s': '%s'\n", route.c_str(), value.c_str());
 				valid = true;
@@ -161,8 +159,8 @@ void addCommands()
 			}
 			case 2:
 			{
-				String route = arguments[0];
-				String value = arguments[1];
+				String route = info.arguments[0];
+				String value = info.arguments[1];
 				firebase::write(route, value);
 				valid = true;
 				break;
@@ -171,15 +169,13 @@ void addCommands()
 
 		if (!valid)
 		{
-			Serial.printf(
-				"Usage:\n"
-				"  firebase <route>            Reads from <route>.\n"
-				"  firebase <route> <value>    Writes <value> on <route>.\n"
-			);
+			Serial.printf("Usage:"                                             "\n");
+			Serial.printf("  %s <route>            Reads from <route>."        "\n", info.name);
+			Serial.printf("  %s <route> <value>    Writes <value> on <route>." "\n", info.name);
 		}
 	});
 
-	cli::addCommand("pressure", [&](CommandArguments arguments)
+	cli::addCommand("pressure", [&](CommandInfo info)
 	{
 		bool sensor_error;
 		float pressure_reading = Pressure::read(&sensor_error);
@@ -193,24 +189,26 @@ void addCommands()
 		}
 	});
 
-	cli::addCommand("learn_floors", [&](CommandArguments arguments)
+	cli::addCommand("learn_floors", [&](CommandInfo info)
 	{
-		if (arguments.size() != 1)
+		if (info.arguments.size() != 1)
 		{
-			Serial.printf(
-				"Usage:"
-				"\n"
-				"  "
-				"learn_floors <firstFloorNumber>"
-				"    "
-				"Learn floor pressure distributions, starting from the first floor number as specified."
-				"\n"
-			);
+			Serial.printf("Usage:" "\n");
+			Serial.printf("  ");
+			Serial.printf("learn_floors <firstFloorNumber>");
+			Serial.printf("    ");
+			Serial.printf("Learn floor pressure distributions, starting from the first floor number as specified.");
+			Serial.printf("\n");
 			return;
 		}
 
-		int firstFloorNumber = arguments[0].toInt();
+		int firstFloorNumber = info.arguments[0].toInt();
 
 		FloorDetector::learn(firstFloorNumber);
+	});
+
+	cli::addCommand("print_floors", [&](CommandInfo info)
+	{
+		FloorDetector::print();
 	});
 }

@@ -4,8 +4,13 @@
 #include <unordered_map>
 #include <vector>
 
-typedef std::vector<String> CommandArguments;
-typedef std::function<void(CommandArguments)> CommandCallback;
+struct CommandInfo
+{
+	String name;
+	std::vector<String> arguments;
+};
+
+typedef std::function<void(CommandInfo)> CommandCallback;
 
 namespace cli
 {

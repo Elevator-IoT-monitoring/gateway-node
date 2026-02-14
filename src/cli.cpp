@@ -6,7 +6,7 @@ static std::vector<String> commandNames;
 
 void cli::setup()
 {
-	addCommand("help", [&](CommandArguments arguments)
+	addCommand("help", [&](CommandInfo info)
 	{
 		Serial.printf("Available commands:");
 		for (const String &name : commandNames)
@@ -77,17 +77,22 @@ void cli::processCommandLine(String commandLine)
 			string.trim();
 		}
 
-		std::string name = tokens[0].c_str();
+		String name = tokens[0];
 		std::vector<String> arguments(tokens.begin() + 1, tokens.end());
 
-		if (commands.find(name) != commands.end())
+		const char *name_c_str = name.c_str();
+
+		if (commands.find(name_c_str) != commands.end())
 		{
-			commands[name](arguments);
+			CommandInfo info;
+			info.name = name;
+			info.arguments = arguments;
+			commands[name_c_str](info);
 			return;
 		}
 		else
 		{
-			Serial.printf("Unknown command: '%s'.\n", name.c_str());
+			Serial.printf("Unknown command: '%s'.\n", name_c_str);
 		}
 	}
 
