@@ -1,5 +1,5 @@
-#include "BLE.hpp"
 #include "cli.hpp"
+#include "CustomBLEServer.hpp"
 #include "firebase.hpp"
 #include "FloorDetector.hpp"
 #include "LED.hpp"
@@ -19,7 +19,7 @@ void setup()
 {
 	Serial.begin(115200);
 
-	BLE::CharacteristicConfig remoteCLI;
+	CustomBLEServer::CharacteristicConfig remoteCLI;
 	remoteCLI.UUID = "feedfeed-feed-feed-feed-feedfeedfeed";
 	remoteCLI.writeCallback = [&](String commandLine)
 	{
@@ -27,7 +27,7 @@ void setup()
 		cli::processCommandLine(commandLine);
 	};
 
-	BLE::CharacteristicConfig sensingNode;
+	CustomBLEServer::CharacteristicConfig sensingNode;
 	sensingNode.UUID = "12341234-1234-1234-1234-123412341234";
 	sensingNode.readCallback = [&]()
 	{
@@ -38,7 +38,7 @@ void setup()
 		Serial.printf("Received from sensing node: '%s'\n", message.c_str());
 	};
 
-	BLE::setup(
+	CustomBLEServer::setup(
 		BLE_SERVER_NAME,
 		"beefbeef-beef-beef-beef-beefbeefbeef",
 		{ remoteCLI, sensingNode }
@@ -57,7 +57,7 @@ void setup()
 
 void loop()
 {
-	BLE::loop();
+	CustomBLEServer::loop();
 	cli::loop();
 	firebase::loop();
 	FloorDetector::loop();

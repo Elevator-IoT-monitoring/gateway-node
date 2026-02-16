@@ -1,11 +1,32 @@
-#include "BLE.hpp"
+#include "CustomBLEServer.hpp"
 
-struct CustomCallbacks : public BLECharacteristicCallbacks
+#define MAXIMUM_TRANSMISSION_UNIT_SIZE_IN_BYTES 128
+
+static void log(String message)
+{
+	Serial.printf("[%lu] %s\n", millis(), message.c_str());
+}
+
+struct ServerCallbacks : public BLEServerCallbacks
+{
+	void onConnect(BLEServer *server) override
+	{
+		log("Client connected.");
+	}
+
+	void onDisconnect(BLEServer *server) override
+	{
+		log("Client disconnected.");
+		BLEDevice::startAdvertising();
+	}
+};
+
+struct CharacteristicCallbacks : public BLECharacteristicCallbacks
 {
 	std::function<String()> readCallback;
 	std::function<void(String)> writeCallback;
 
-	CustomCallbacks(std::function<String()> readCallback, std::function<void(String)> writeCallback)
+	CharacteristicCallbacks(std::function<String()> readCallback, std::function<void(String)> writeCallback)
 	{
 		this->readCallback = readCallback;
 		this->writeCallback = writeCallback;
@@ -24,11 +45,12 @@ struct CustomCallbacks : public BLECharacteristicCallbacks
 	}
 };
 
-void BLE::setup(const char *serverName, const char *serviceUUID, const std::vector<CharacteristicConfig> configs)
+void CustomBLEServer::setup(const char *serverName, const char *serviceUUID, const std::vector<CharacteristicConfig> configs)
 {
 	BLEDevice::init(serverName);
-	BLEDevice::setMTU(128);
+	BLEDevice::setMTU(MAXIMUM_TRANSMISSION_UNIT_SIZE_IN_BYTES);
 	BLEServer *server = BLEDevice::createServer();
+	server->setCallbacks(new ServerCallbacks());
 	BLEService *service = server->createService(serviceUUID);
 
 	for (const CharacteristicConfig &config : configs)
@@ -43,7 +65,7 @@ void BLE::setup(const char *serverName, const char *serviceUUID, const std::vect
 			flags |= BLECharacteristic::PROPERTY_WRITE;
 		}
 		BLECharacteristic *characteristic = service->createCharacteristic(config.UUID, flags);
-		characteristic->setCallbacks(new CustomCallbacks(config.readCallback, config.writeCallback));
+		characteristic->setCallbacks(new CharacteristicCallbacks(config.readCallback, config.writeCallback));
 	}
 
 	service->start();
@@ -53,6 +75,6 @@ void BLE::setup(const char *serverName, const char *serviceUUID, const std::vect
 	advertising->start();
 }
 
-void BLE::loop()
+void CustomBLEServer::loop()
 {
 }
