@@ -1,11 +1,17 @@
 #include "BLE.hpp"
 #include "cli.hpp"
 #include "firebase.hpp"
+#include "FloorDetector.hpp"
 #include "LED.hpp"
+#include "Pressure.hpp"
 #include "SW.hpp"
 #include "wifi.hpp"
 
+#define BLE_SERVER_NAME "Elevator_Gateway_Node"
+
 #define FIREBASE_DATABASE_URL "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
+
+#define TEMPORARY_BUTTON_COUNTER_ROUTE "/button_counter"
 
 void addCommands();
 
@@ -21,14 +27,28 @@ void setup()
 		cli::processCommandLine(commandLine);
 	};
 
+	BLE::CharacteristicConfig sensingNode;
+	sensingNode.UUID = "12341234-1234-1234-1234-123412341234";
+	sensingNode.readCallback = [&]()
+	{
+		return "The server says hello.";
+	};
+	sensingNode.writeCallback = [&](String message)
+	{
+		Serial.printf("Received from sensing node: '%s'\n", message.c_str());
+	};
+
 	BLE::setup(
-		"Elevator_Gateway_Node",
+		BLE_SERVER_NAME,
 		"beefbeef-beef-beef-beef-beefbeefbeef",
-		{ remoteCLI }
+		{ remoteCLI, sensingNode }
 	);
+
 	cli::setup();
 	firebase::setup(FIREBASE_DATABASE_URL);
+	FloorDetector::setup();
 	LED::setup();
+	Pressure::setup();
 	SW::setup();
 	wifi::setup();
 
@@ -40,6 +60,7 @@ void loop()
 	BLE::loop();
 	cli::loop();
 	firebase::loop();
+	FloorDetector::loop();
 	SW::loop();
 	wifi::loop();
 
@@ -48,10 +69,12 @@ void loop()
 	if (SW::A.newlyPressed)
 	{
 		Serial.println("Switch A Pressed.");
+		firebase::write(TEMPORARY_BUTTON_COUNTER_ROUTE, firebase::read<int>(TEMPORARY_BUTTON_COUNTER_ROUTE) + 1);
 	}
 	if (SW::B.newlyPressed)
 	{
 		Serial.println("Switch B Pressed.");
+		firebase::write(TEMPORARY_BUTTON_COUNTER_ROUTE, firebase::read<int>(TEMPORARY_BUTTON_COUNTER_ROUTE) - 1);
 	}
 }
 
@@ -131,8 +154,8 @@ void addCommands()
 			case 1:
 			{
 				String route = arguments[0];
-				String value = firebase::read(route);
-				Serial.printf("Read from route '%s': '%s'\n", route, value);
+				String value = firebase::read<String>(route);
+				Serial.printf("Read from route '%s': '%s'\n", route.c_str(), value.c_str());
 				valid = true;
 				break;
 			}
@@ -154,5 +177,40 @@ void addCommands()
 				"  firebase <route> <value>    Writes <value> on <route>.\n"
 			);
 		}
+	});
+
+	cli::addCommand("pressure", [&](CommandArguments arguments)
+	{
+		bool sensor_error;
+		float pressure_reading = Pressure::read(&sensor_error);
+		if (sensor_error)
+		{
+			Serial.printf("Error reading pressure data.\n");
+		}
+		else
+		{
+			Serial.printf("Pressure (Pa): %f\n", pressure_reading);
+		}
+	});
+
+	cli::addCommand("learn_floors", [&](CommandArguments arguments)
+	{
+		if (arguments.size() != 1)
+		{
+			Serial.printf(
+				"Usage:"
+				"\n"
+				"  "
+				"learn_floors <firstFloorNumber>"
+				"    "
+				"Learn floor pressure distributions, starting from the first floor number as specified."
+				"\n"
+			);
+			return;
+		}
+
+		int firstFloorNumber = arguments[0].toInt();
+
+		FloorDetector::learn(firstFloorNumber);
 	});
 }

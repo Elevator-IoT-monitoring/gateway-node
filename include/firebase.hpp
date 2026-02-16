@@ -1,11 +1,31 @@
 #pragma once
 
 #include <Arduino.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+
+#define ENABLE_DATABASE
+#include <FirebaseClient.h>
 
 namespace firebase
 {
+	extern FirebaseApp      app;
+	extern RealtimeDatabase db;
+	extern WiFiClientSecure sslClient;
+	extern AsyncClientClass asyncClient;
+
 	void setup(const String &databaseURL);
 	void loop();
-	String read(const String &route);
-	void write(const String &route, const String &value);
+
+	template <typename T>
+	T read(const String &route)
+	{
+		return db.get<T>(asyncClient, route);
+	}
+
+	template <typename T>
+	void write(const String &route, const T &value)
+	{
+		db.set<T>(asyncClient, route, value);
+	}
 }
