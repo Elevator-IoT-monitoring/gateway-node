@@ -7,11 +7,50 @@
 #include "SW.hpp"
 #include "wifi.hpp"
 
-#define BLE_SERVER_NAME "Elevator_Gateway_Node"
+#include <ArduinoJson.h>
 
-#define FIREBASE_DATABASE_URL "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
 
-#define TEMPORARY_BUTTON_COUNTER_ROUTE "/button_counter"
+#define FIREBASE_DATABASE_URL          "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
+#define FIREBASE_SHOULD_SEND_KEY       "sendToFirebase"
+#define FIREBASE_SENSING_DATA_ROUTE    "/sensingData"
+#define MS_DELAY_BETWEEN_SENSING_DATA_ACCEPTS 5000
+unsigned long msTimestampLastSensingData = 0;
+String sensingDataThatNeedsToBeWrittenToFirebase;
+
+void updateFirebase()
+{
+	if (!sensingDataThatNeedsToBeWrittenToFirebase.isEmpty())
+	{
+		JsonDocument doc;
+		DeserializationError error = deserializeJson(doc, sensingDataThatNeedsToBeWrittenToFirebase);
+		if (error)
+		{
+			Serial.printf("Failed to deserialize sensing data JSON.\n");
+			sensingDataThatNeedsToBeWrittenToFirebase = "";
+			return;
+		}
+
+		bool shouldSend = doc[FIREBASE_SHOULD_SEND_KEY].is<bool>() && doc[FIREBASE_SHOULD_SEND_KEY].as<bool>() == true;
+		if (!shouldSend) return;
+
+		doc.remove(FIREBASE_SHOULD_SEND_KEY);
+
+		String json;
+		serializeJson(doc, json);
+
+		bool writtenSuccessfully = firebase::write(FIREBASE_SENSING_DATA_ROUTE, object_t(json));
+
+		if (writtenSuccessfully)
+		{
+			Serial.printf("Sensing data got written to Firebase!\n");
+			sensingDataThatNeedsToBeWrittenToFirebase = "";
+		}
+		else
+		{
+			Serial.printf("Sensing data did NOT get written to Firebase...\n");
+		}
+	}
+}
 
 void addCommands();
 
@@ -31,15 +70,31 @@ void setup()
 	sensingNode.UUID = "beefbeef-beef-beef-beef-beefbeefbeef";
 	sensingNode.readCallback = [&]()
 	{
-		return "The server says hello.";
+		bool error;
+		float value = Pressure::read(&error);
+		JsonDocument doc;
+		doc["pressure"]["error"] = error;
+		doc["pressure"]["value"] = value;
+		String json;
+		serializeJson(doc, json);
+		return json;
 	};
 	sensingNode.writeCallback = [&](String message)
 	{
-		Serial.printf("[%lu] Received from sensing node: '%s'\n", millis(), message.c_str());
+		unsigned long elapsed = millis() - msTimestampLastSensingData;
+
+		if (elapsed >= MS_DELAY_BETWEEN_SENSING_DATA_ACCEPTS)
+		{
+			Serial.printf("[%lu] From client: '%s'\n", millis(), message.c_str());
+
+			sensingDataThatNeedsToBeWrittenToFirebase = message;
+
+			msTimestampLastSensingData = millis();
+		}
 	};
 
 	CustomBLEServer::setup(
-		BLE_SERVER_NAME,
+		"Elevator_Gateway_Node",
 		"feedfeed-feed-feed-feed-feedfeedfeed",
 		{ remoteCLI, sensingNode }
 	);
@@ -69,13 +124,13 @@ void loop()
 	if (SW::A.newlyPressed)
 	{
 		Serial.println("Switch A Pressed.");
-		firebase::write(TEMPORARY_BUTTON_COUNTER_ROUTE, firebase::read<int>(TEMPORARY_BUTTON_COUNTER_ROUTE) + 1);
 	}
 	if (SW::B.newlyPressed)
 	{
 		Serial.println("Switch B Pressed.");
-		firebase::write(TEMPORARY_BUTTON_COUNTER_ROUTE, firebase::read<int>(TEMPORARY_BUTTON_COUNTER_ROUTE) - 1);
 	}
+
+	updateFirebase();
 }
 
 void addCommands()
@@ -202,7 +257,6 @@ void addCommands()
 
 	cli::addCommand("detect_floor", [&](CommandInfo info)
 	{
-		// static float testThreshold = 8.807468393511947;
 		static float testThreshold = 20.0;
 
 		for (;;)

@@ -24,8 +24,8 @@ namespace firebase
 	}
 
 	template <typename T>
-	void write(const String &route, const T &value)
+	bool write(const String &route, const T &value)
 	{
-		db.set<T>(asyncClient, route, value);
+		return db.set<T>(asyncClient, route, value);
 	}
 }
