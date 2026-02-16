@@ -4,7 +4,7 @@
 
 static void log(String message)
 {
-	Serial.printf("[%lu] %s\n", millis(), message.c_str());
+	Serial.printf("[%lu] (CustomBLEServer) %s\n", millis(), message.c_str());
 }
 
 struct ServerCallbacks : public BLEServerCallbacks

@@ -20,27 +20,27 @@ void setup()
 	Serial.begin(115200);
 
 	CustomBLEServer::CharacteristicConfig remoteCLI;
-	remoteCLI.UUID = "feedfeed-feed-feed-feed-feedfeedfeed";
+	remoteCLI.UUID = "deafdeaf-deaf-deaf-deaf-deafdeafdeaf";
 	remoteCLI.writeCallback = [&](String commandLine)
 	{
-		Serial.printf("Received remote command line: '%s'\n", commandLine.c_str());
+		Serial.printf("[%lu] Received remote command line: '%s'\n", millis(), commandLine.c_str());
 		cli::processCommandLine(commandLine);
 	};
 
 	CustomBLEServer::CharacteristicConfig sensingNode;
-	sensingNode.UUID = "12341234-1234-1234-1234-123412341234";
+	sensingNode.UUID = "beefbeef-beef-beef-beef-beefbeefbeef";
 	sensingNode.readCallback = [&]()
 	{
 		return "The server says hello.";
 	};
 	sensingNode.writeCallback = [&](String message)
 	{
-		Serial.printf("Received from sensing node: '%s'\n", message.c_str());
+		Serial.printf("[%lu] Received from sensing node: '%s'\n", millis(), message.c_str());
 	};
 
 	CustomBLEServer::setup(
 		BLE_SERVER_NAME,
-		"beefbeef-beef-beef-beef-beefbeefbeef",
+		"feedfeed-feed-feed-feed-feedfeedfeed",
 		{ remoteCLI, sensingNode }
 	);
 
