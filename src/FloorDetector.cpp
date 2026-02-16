@@ -110,14 +110,63 @@ void FloorDetector::print()
 	}
 }
 
+// int FloorDetector::detectFloor(float pressure, float testThreshold)
+// {
+// 	for (size_t i = 0; i < state.floorDists.size(); i++)
+// 	{
+// 		ML::NormalDist dist = state.floorDists[i];
+// 		float testStatistic = ML::anomalyTestStatistic(pressure, dist.mean, dist.variance);
+// 		bool isAnomaly = testStatistic > testThreshold;
+// 		if (!isAnomaly)
+// 		{
+// 			return state.firstFloorNumber + i;
+// 		}
+// 	}
+
+// 	return -1;
+// }
+
 int FloorDetector::detectFloor(float pressure, float testThreshold)
 {
+	if (state.floorDists.empty()) return -1;
+
+	bool moreThanOneFloor = state.floorDists.size() > 1;
+
 	for (size_t i = 0; i < state.floorDists.size(); i++)
 	{
+		bool isFirstFloor = i == 0;
+		bool isLastFloor  = i == state.floorDists.size() - 1;
+
 		ML::NormalDist dist = state.floorDists[i];
-		float testStatistic = ML::anomalyTestStatistic(pressure, dist.mean, dist.variance);
-		bool isAnomaly = testStatistic > testThreshold;
-		if (!isAnomaly)
+
+		float lower = dist.mean;
+		float upper = dist.mean;
+
+		if (!isFirstFloor)
+		{
+			ML::NormalDist prevDist = state.floorDists[i - 1];
+			lower -= fabs(dist.mean - prevDist.mean) / 2.f;
+		}
+
+		if (!isLastFloor)
+		{
+			ML::NormalDist nextDist = state.floorDists[i + 1];
+			upper += fabs(dist.mean - nextDist.mean) / 2.f;
+		}
+
+		if (isFirstFloor && moreThanOneFloor)
+		{
+			ML::NormalDist nextDist = state.floorDists[i + 1];
+			lower -= fabs(dist.mean - nextDist.mean) / 2.f;
+		}
+
+		if (isLastFloor && moreThanOneFloor)
+		{
+			ML::NormalDist prevDist = state.floorDists[i - 1];
+			upper += fabs(dist.mean - prevDist.mean) / 2.f;
+		}
+
+		if (pressure >= lower && pressure <= upper)
 		{
 			return state.firstFloorNumber + i;
 		}
