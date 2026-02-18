@@ -3,16 +3,15 @@
 #include "firebase.hpp"
 #include "FloorDetector.hpp"
 #include "LED.hpp"
-#include "Pressure.hpp"
+#include "BMP5.hpp"
 #include "SW.hpp"
 #include "wifi.hpp"
 
 #include <ArduinoJson.h>
 
-
-#define FIREBASE_DATABASE_URL          "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
-#define FIREBASE_SHOULD_SEND_KEY       "sendToFirebase"
-#define FIREBASE_SENSING_DATA_ROUTE    "/sensingData"
+#define FIREBASE_DATABASE_URL       "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
+#define FIREBASE_SHOULD_SEND_KEY    "sendToFirebase"
+#define FIREBASE_SENSING_DATA_ROUTE "/sensingData"
 #define MS_DELAY_BETWEEN_SENSING_DATA_ACCEPTS 5000
 unsigned long msTimestampLastSensingData = 0;
 String sensingDataThatNeedsToBeWrittenToFirebase;
@@ -71,7 +70,7 @@ void setup()
 	sensingNode.readCallback = [&]()
 	{
 		bool error;
-		float value = Pressure::read(&error);
+		float value = BMP5::read(&error).pressure;
 		JsonDocument doc;
 		doc["pressure"]["error"] = error;
 		doc["pressure"]["value"] = value;
@@ -103,7 +102,7 @@ void setup()
 	firebase::setup(FIREBASE_DATABASE_URL);
 	FloorDetector::setup();
 	LED::setup();
-	Pressure::setup();
+	BMP5::setup();
 	SW::setup();
 	wifi::setup();
 
@@ -233,7 +232,7 @@ void addCommands()
 	cli::addCommand("pressure", [&](CommandInfo info)
 	{
 		bool sensor_error;
-		float pressure_reading = Pressure::read(&sensor_error);
+		float pressure_reading = BMP5::read(&sensor_error).pressure;
 		if (sensor_error)
 		{
 			Serial.printf("Error reading pressure data.\n");
@@ -265,7 +264,7 @@ void addCommands()
 
 			if (SW::B.newlyPressed) break;
 
-			float pressureReading = Pressure::read();
+			float pressureReading = BMP5::read().pressure;
 			int floor = FloorDetector::detectFloor(pressureReading, testThreshold);
 			Serial.printf("Pressure      : %f\n", pressureReading);
 			Serial.printf("Current floor : %i\n", floor);

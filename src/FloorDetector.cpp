@@ -1,5 +1,5 @@
 #include "FloorDetector.hpp"
-#include "Pressure.hpp"
+#include "BMP5.hpp"
 #include "SW.hpp"
 
 #include <Arduino.h>
@@ -16,7 +16,7 @@ static ML::NormalDist measureFloor(int floorNumber, int nof_measurements, int de
 	while (measurements.size() < nof_measurements)
 	{
 		bool pressureError;
-		float pressureReading = Pressure::read(&pressureError);
+		float pressureReading = BMP5::read(&pressureError).pressure;
 		if (pressureError)
 		{
 			Serial.printf("[Floor %i] Failed to read pressure sensor.\n", floorNumber);
@@ -128,9 +128,9 @@ void FloorDetector::print()
 
 int FloorDetector::detectFloor(float pressure, float testThreshold)
 {
-	if (state.floorDists.empty()) return -1;
-
 	bool moreThanOneFloor = state.floorDists.size() > 1;
+
+	float floorReachPercentage = 0.25;
 
 	for (size_t i = 0; i < state.floorDists.size(); i++)
 	{
@@ -145,25 +145,25 @@ int FloorDetector::detectFloor(float pressure, float testThreshold)
 		if (!isFirstFloor)
 		{
 			ML::NormalDist prevDist = state.floorDists[i - 1];
-			lower -= fabs(dist.mean - prevDist.mean) / 2.f;
+			lower -= fabs(dist.mean - prevDist.mean) * floorReachPercentage;
 		}
 
 		if (!isLastFloor)
 		{
 			ML::NormalDist nextDist = state.floorDists[i + 1];
-			upper += fabs(dist.mean - nextDist.mean) / 2.f;
+			upper += fabs(dist.mean - nextDist.mean) * floorReachPercentage;
 		}
 
 		if (isFirstFloor && moreThanOneFloor)
 		{
 			ML::NormalDist nextDist = state.floorDists[i + 1];
-			lower -= fabs(dist.mean - nextDist.mean) / 2.f;
+			lower -= fabs(dist.mean - nextDist.mean) * floorReachPercentage;
 		}
 
 		if (isLastFloor && moreThanOneFloor)
 		{
 			ML::NormalDist prevDist = state.floorDists[i - 1];
-			upper += fabs(dist.mean - prevDist.mean) / 2.f;
+			upper += fabs(dist.mean - prevDist.mean) * floorReachPercentage;
 		}
 
 		if (pressure >= lower && pressure <= upper)
