@@ -5,7 +5,7 @@
 #include <BLEServer.h>
 #include <BLEUtils.h>
 
-namespace BLE
+namespace CustomBLEServer
 {
 	struct CharacteristicConfig
 	{

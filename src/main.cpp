@@ -1,17 +1,55 @@
-#include "BLE.hpp"
 #include "cli.hpp"
+#include "CustomBLEServer.hpp"
 #include "firebase.hpp"
 #include "FloorDetector.hpp"
 #include "LED.hpp"
-#include "Pressure.hpp"
+#include "BMP5.hpp"
 #include "SW.hpp"
 #include "wifi.hpp"
 
-#define BLE_SERVER_NAME "Elevator_Gateway_Node"
+#include <ArduinoJson.h>
 
-#define FIREBASE_DATABASE_URL "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
+#define FIREBASE_DATABASE_URL       "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
+#define FIREBASE_SHOULD_SEND_KEY    "sendToFirebase"
+#define FIREBASE_SENSING_DATA_ROUTE "/sensingData"
+#define MS_DELAY_BETWEEN_SENSING_DATA_ACCEPTS 5000
+unsigned long msTimestampLastSensingData = 0;
+String sensingDataThatNeedsToBeWrittenToFirebase;
 
-#define TEMPORARY_BUTTON_COUNTER_ROUTE "/button_counter"
+void updateFirebase()
+{
+	if (!sensingDataThatNeedsToBeWrittenToFirebase.isEmpty())
+	{
+		JsonDocument doc;
+		DeserializationError error = deserializeJson(doc, sensingDataThatNeedsToBeWrittenToFirebase);
+		if (error)
+		{
+			Serial.printf("Failed to deserialize sensing data JSON.\n");
+			sensingDataThatNeedsToBeWrittenToFirebase = "";
+			return;
+		}
+
+		bool shouldSend = doc[FIREBASE_SHOULD_SEND_KEY].is<bool>() && doc[FIREBASE_SHOULD_SEND_KEY].as<bool>() == true;
+		if (!shouldSend) return;
+
+		doc.remove(FIREBASE_SHOULD_SEND_KEY);
+
+		String json;
+		serializeJson(doc, json);
+
+		bool writtenSuccessfully = firebase::write(FIREBASE_SENSING_DATA_ROUTE, object_t(json));
+
+		if (writtenSuccessfully)
+		{
+			Serial.printf("Sensing data got written to Firebase!\n");
+			sensingDataThatNeedsToBeWrittenToFirebase = "";
+		}
+		else
+		{
+			Serial.printf("Sensing data did NOT get written to Firebase...\n");
+		}
+	}
+}
 
 void addCommands();
 
@@ -19,28 +57,44 @@ void setup()
 {
 	Serial.begin(115200);
 
-	BLE::CharacteristicConfig remoteCLI;
-	remoteCLI.UUID = "feedfeed-feed-feed-feed-feedfeedfeed";
+	CustomBLEServer::CharacteristicConfig remoteCLI;
+	remoteCLI.UUID = "deafdeaf-deaf-deaf-deaf-deafdeafdeaf";
 	remoteCLI.writeCallback = [&](String commandLine)
 	{
-		Serial.printf("Received remote command line: '%s'\n", commandLine.c_str());
+		Serial.printf("[%lu] Received remote command line: '%s'\n", millis(), commandLine.c_str());
 		cli::processCommandLine(commandLine);
 	};
 
-	BLE::CharacteristicConfig sensingNode;
-	sensingNode.UUID = "12341234-1234-1234-1234-123412341234";
+	CustomBLEServer::CharacteristicConfig sensingNode;
+	sensingNode.UUID = "beefbeef-beef-beef-beef-beefbeefbeef";
 	sensingNode.readCallback = [&]()
 	{
-		return "The server says hello.";
+		bool error;
+		float value = BMP5::read(&error).pressure;
+		JsonDocument doc;
+		doc["pressure"]["error"] = error;
+		doc["pressure"]["value"] = value;
+		String json;
+		serializeJson(doc, json);
+		return json;
 	};
 	sensingNode.writeCallback = [&](String message)
 	{
-		Serial.printf("Received from sensing node: '%s'\n", message.c_str());
+		unsigned long elapsed = millis() - msTimestampLastSensingData;
+
+		if (elapsed >= MS_DELAY_BETWEEN_SENSING_DATA_ACCEPTS)
+		{
+			Serial.printf("[%lu] From client: '%s'\n", millis(), message.c_str());
+
+			sensingDataThatNeedsToBeWrittenToFirebase = message;
+
+			msTimestampLastSensingData = millis();
+		}
 	};
 
-	BLE::setup(
-		BLE_SERVER_NAME,
-		"beefbeef-beef-beef-beef-beefbeefbeef",
+	CustomBLEServer::setup(
+		"Elevator_Gateway_Node",
+		"feedfeed-feed-feed-feed-feedfeedfeed",
 		{ remoteCLI, sensingNode }
 	);
 
@@ -48,7 +102,7 @@ void setup()
 	firebase::setup(FIREBASE_DATABASE_URL);
 	FloorDetector::setup();
 	LED::setup();
-	Pressure::setup();
+	BMP5::setup();
 	SW::setup();
 	wifi::setup();
 
@@ -57,7 +111,7 @@ void setup()
 
 void loop()
 {
-	BLE::loop();
+	CustomBLEServer::loop();
 	cli::loop();
 	firebase::loop();
 	FloorDetector::loop();
@@ -69,26 +123,26 @@ void loop()
 	if (SW::A.newlyPressed)
 	{
 		Serial.println("Switch A Pressed.");
-		firebase::write(TEMPORARY_BUTTON_COUNTER_ROUTE, firebase::read<int>(TEMPORARY_BUTTON_COUNTER_ROUTE) + 1);
 	}
 	if (SW::B.newlyPressed)
 	{
 		Serial.println("Switch B Pressed.");
-		firebase::write(TEMPORARY_BUTTON_COUNTER_ROUTE, firebase::read<int>(TEMPORARY_BUTTON_COUNTER_ROUTE) - 1);
 	}
+
+	updateFirebase();
 }
 
 void addCommands()
 {
-	cli::addCommand("wifi", [&](CommandArguments arguments)
+	cli::addCommand("wifi", [&](CommandInfo info)
 	{
 		bool valid = false;
 
-		switch (arguments.size())
+		switch (info.arguments.size())
 		{
 			case 1:
 			{
-				if (arguments[0] == "info")
+				if (info.arguments[0] == "info")
 				{
 					bool connected = wifi::isConnected();
 					Serial.printf(
@@ -104,7 +158,7 @@ void addCommands()
 					}
 					valid = true;
 				}
-				else if (arguments[0] == "reset")
+				else if (info.arguments[0] == "reset")
 				{
 					wifi::reset();
 					valid = true;
@@ -113,14 +167,14 @@ void addCommands()
 			}
 			case 2:
 			{
-				if (arguments[0] == "ssid")
+				if (info.arguments[0] == "ssid")
 				{
-					wifi::setSSID(arguments[1]);
+					wifi::setSSID(info.arguments[1]);
 					valid = true;
 				}
-				else if (arguments[0] == "pass")
+				else if (info.arguments[0] == "pass")
 				{
-					wifi::setPassword(arguments[1]);
+					wifi::setPassword(info.arguments[1]);
 					valid = true;
 				}
 				break;
@@ -129,17 +183,15 @@ void addCommands()
 
 		if (!valid)
 		{
-			Serial.printf(
-				"Usage:\n"
-				"  wifi info            Print Wi-Fi info.\n"
-				"  wifi reset           Reset Wi-Fi preferences.\n"
-				"  wifi ssid <value>    Set   Wi-Fi SSID.\n"
-				"  wifi pass <value>    Set   Wi-Fi password.\n"
-			);
+			Serial.printf("Usage:"                                        "\n");
+			Serial.printf("  %s info            Print Wi-Fi info."        "\n", info.name);
+			Serial.printf("  %s reset           Reset Wi-Fi preferences." "\n", info.name);
+			Serial.printf("  %s ssid <value>    Set   Wi-Fi SSID."        "\n", info.name);
+			Serial.printf("  %s pass <value>    Set   Wi-Fi password."    "\n", info.name);
 		}
 	});
 
-	cli::addCommand("firebase", [&](CommandArguments arguments)
+	cli::addCommand("firebase", [&](CommandInfo info)
 	{
 		if (!wifi::isConnected())
 		{
@@ -149,11 +201,11 @@ void addCommands()
 
 		bool valid = false;
 
-		switch (arguments.size())
+		switch (info.arguments.size())
 		{
 			case 1:
 			{
-				String route = arguments[0];
+				String route = info.arguments[0];
 				String value = firebase::read<String>(route);
 				Serial.printf("Read from route '%s': '%s'\n", route.c_str(), value.c_str());
 				valid = true;
@@ -161,8 +213,8 @@ void addCommands()
 			}
 			case 2:
 			{
-				String route = arguments[0];
-				String value = arguments[1];
+				String route = info.arguments[0];
+				String value = info.arguments[1];
 				firebase::write(route, value);
 				valid = true;
 				break;
@@ -171,18 +223,16 @@ void addCommands()
 
 		if (!valid)
 		{
-			Serial.printf(
-				"Usage:\n"
-				"  firebase <route>            Reads from <route>.\n"
-				"  firebase <route> <value>    Writes <value> on <route>.\n"
-			);
+			Serial.printf("Usage:"                                             "\n");
+			Serial.printf("  %s <route>            Reads from <route>."        "\n", info.name);
+			Serial.printf("  %s <route> <value>    Writes <value> on <route>." "\n", info.name);
 		}
 	});
 
-	cli::addCommand("pressure", [&](CommandArguments arguments)
+	cli::addCommand("pressure", [&](CommandInfo info)
 	{
 		bool sensor_error;
-		float pressure_reading = Pressure::read(&sensor_error);
+		float pressure_reading = BMP5::read(&sensor_error).pressure;
 		if (sensor_error)
 		{
 			Serial.printf("Error reading pressure data.\n");
@@ -193,24 +243,32 @@ void addCommands()
 		}
 	});
 
-	cli::addCommand("learn_floors", [&](CommandArguments arguments)
+	cli::addCommand("floors_learn", [&](CommandInfo info)
 	{
-		if (arguments.size() != 1)
-		{
-			Serial.printf(
-				"Usage:"
-				"\n"
-				"  "
-				"learn_floors <firstFloorNumber>"
-				"    "
-				"Learn floor pressure distributions, starting from the first floor number as specified."
-				"\n"
-			);
-			return;
-		}
-
-		int firstFloorNumber = arguments[0].toInt();
-
+		int firstFloorNumber = info.arguments.size() > 0 ? info.arguments[0].toInt() : 1;
 		FloorDetector::learn(firstFloorNumber);
+	});
+
+	cli::addCommand("floors_dists", [&](CommandInfo info)
+	{
+		FloorDetector::print();
+	});
+
+	cli::addCommand("detect_floor", [&](CommandInfo info)
+	{
+		static float testThreshold = 20.0;
+
+		for (;;)
+		{
+			SW::loop();
+
+			if (SW::B.newlyPressed) break;
+
+			float pressureReading = BMP5::read().pressure;
+			int floor = FloorDetector::detectFloor(pressureReading, testThreshold);
+			Serial.printf("Pressure      : %f\n", pressureReading);
+			Serial.printf("Current floor : %i\n", floor);
+			Serial.printf("Press B if you want to break.\n");
+		}
 	});
 }
