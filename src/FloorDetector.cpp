@@ -1,5 +1,5 @@
 #include "FloorDetector.hpp"
-#include "BMP5.hpp"
+#include "Sensors.hpp"
 #include "SW.hpp"
 
 #include <Arduino.h>
@@ -16,7 +16,7 @@ static ML::NormalDist measureFloor(int floorNumber, int nof_measurements, int de
 	while (measurements.size() < nof_measurements)
 	{
 		bool pressureError;
-		float pressureReading = BMP5::read(&pressureError).pressure;
+		float pressureReading = Sensors::BMP::read(&pressureError).pressure;
 		if (pressureError)
 		{
 			Serial.printf("[Floor %i] Failed to read pressure sensor.\n", floorNumber);

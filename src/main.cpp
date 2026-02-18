@@ -3,7 +3,8 @@
 #include "firebase.hpp"
 #include "FloorDetector.hpp"
 #include "LED.hpp"
-#include "BMP5.hpp"
+#include "NetClock.hpp"
+#include "Sensors.hpp"
 #include "SW.hpp"
 #include "wifi.hpp"
 
@@ -11,10 +12,12 @@
 
 #define FIREBASE_DATABASE_URL       "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
 #define FIREBASE_SHOULD_SEND_KEY    "sendToFirebase"
-#define FIREBASE_SENSING_DATA_ROUTE "/sensingData"
+#define FIREBASE_SENSING_DATA_ROUTE "/sensorData"
 #define MS_DELAY_BETWEEN_SENSING_DATA_ACCEPTS 5000
-unsigned long msTimestampLastSensingData = 0;
-String sensingDataThatNeedsToBeWrittenToFirebase;
+
+static unsigned long msTimestampLastSensingData = 0;
+static String sensingDataThatNeedsToBeWrittenToFirebase;
+static int sensingDataLastIdWrittenToFirebase = -1;
 
 void updateFirebase()
 {
@@ -31,6 +34,12 @@ void updateFirebase()
 
 		bool shouldSend = doc[FIREBASE_SHOULD_SEND_KEY].is<bool>() && doc[FIREBASE_SHOULD_SEND_KEY].as<bool>() == true;
 		if (!shouldSend) return;
+
+		if (!wifi::isConnected())
+		{
+			Serial.printf("Unable to write to Firebase: Not connected to Wi-Fi.\n");
+			return;
+		}
 
 		doc.remove(FIREBASE_SHOULD_SEND_KEY);
 
@@ -69,11 +78,18 @@ void setup()
 	sensingNode.UUID = "beefbeef-beef-beef-beef-beefbeefbeef";
 	sensingNode.readCallback = [&]()
 	{
-		bool error;
-		float value = BMP5::read(&error).pressure;
+		bool bmpSensorError;
+		Sensors::BMP::Data bmpSensorValue = Sensors::BMP::read(&bmpSensorError);
+
+		NetClock::Info netClockInfo = NetClock::get();
+
 		JsonDocument doc;
-		doc["pressure"]["error"] = error;
-		doc["pressure"]["value"] = value;
+		doc["pressure"]["valid"] = !bmpSensorError;
+		doc["pressure"]["value"] = bmpSensorValue.pressure;
+		doc["time"]["valid"]     = netClockInfo.isTimeSet;
+		doc["time"]["value"]     = netClockInfo.secondsSinceEpoch;
+		doc["lastIdWritten"]     = sensingDataLastIdWrittenToFirebase;
+
 		String json;
 		serializeJson(doc, json);
 		return json;
@@ -102,11 +118,13 @@ void setup()
 	firebase::setup(FIREBASE_DATABASE_URL);
 	FloorDetector::setup();
 	LED::setup();
-	BMP5::setup();
+	Sensors::setup();
 	SW::setup();
 	wifi::setup();
 
 	addCommands();
+
+	NetClock::setUtcOffsetInMinutes(+60);
 }
 
 void loop()
@@ -115,6 +133,8 @@ void loop()
 	cli::loop();
 	firebase::loop();
 	FloorDetector::loop();
+	NetClock::loop();
+	Sensors::loop();
 	SW::loop();
 	wifi::loop();
 
@@ -229,18 +249,36 @@ void addCommands()
 		}
 	});
 
-	cli::addCommand("pressure", [&](CommandInfo info)
+	cli::addCommand("bmp", [&](CommandInfo info)
 	{
-		bool sensor_error;
-		float pressure_reading = BMP5::read(&sensor_error).pressure;
-		if (sensor_error)
-		{
-			Serial.printf("Error reading pressure data.\n");
-		}
-		else
-		{
-			Serial.printf("Pressure (Pa): %f\n", pressure_reading);
-		}
+		bool error;
+		Sensors::BMP::Data data = Sensors::BMP::read(&error);
+		Serial.printf("Error: %s\n", error ? "True" : "False");
+		Serial.printf("Pressure    (Pa) : %f\n", data.pressure);
+		Serial.printf("Temperature (°C) : %f\n", data.temperature);
+	});
+
+	cli::addCommand("icm", [&](CommandInfo info)
+	{
+		bool error;
+		Sensors::ICM::Data data = Sensors::ICM::read(&error);
+		Serial.printf("Error: %s\n", error ? "True" : "False");
+		Serial.printf(
+			"Magnetic Field:" "\n"
+			"    " "x: %f"    "\n"
+			"    " "y: %f"    "\n"
+			"    " "z: %f"    "\n"
+			"Acceleration:"   "\n"
+			"    " "x: %f"    "\n"
+			"    " "y: %f"    "\n"
+			"    " "z: %f"    "\n"
+			"Gyro:"           "\n"
+			"    " "x: %f"    "\n"
+			"    " "y: %f"    "\n"
+			"    " "z: %f"    "\n"
+		, data.mag.x, data.mag.y, data.mag.z
+		, data.acc.x, data.acc.y, data.acc.z
+		, data.gyr.x, data.gyr.y, data.gyr.z);
 	});
 
 	cli::addCommand("floors_learn", [&](CommandInfo info)
@@ -264,11 +302,16 @@ void addCommands()
 
 			if (SW::B.newlyPressed) break;
 
-			float pressureReading = BMP5::read().pressure;
+			float pressureReading = Sensors::BMP::read().pressure;
 			int floor = FloorDetector::detectFloor(pressureReading, testThreshold);
 			Serial.printf("Pressure      : %f\n", pressureReading);
 			Serial.printf("Current floor : %i\n", floor);
 			Serial.printf("Press B if you want to break.\n");
 		}
+	});
+
+	cli::addCommand("time", [&](CommandInfo info)
+	{
+		NetClock::stat();
 	});
 }
