@@ -18,14 +18,20 @@ namespace firebase
 	void loop();
 
 	template <typename T>
-	T read(const String &route)
+	T get(const String &route)
 	{
 		return db.get<T>(asyncClient, route);
 	}
 
 	template <typename T>
-	bool write(const String &route, const T &value)
+	bool set(const String &route, const T &value)
 	{
 		return db.set<T>(asyncClient, route, value);
+	}
+
+	template <typename T>
+	bool push(const String &route, const T &value)
+	{
+		return db.push<T>(asyncClient, route, value);
 	}
 }

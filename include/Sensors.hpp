@@ -15,7 +15,6 @@ namespace Sensors
 	};
 
 	void setup(Config config = { 2, 1, 400000 });
-	void loop();
 
 	namespace BMP
 	{

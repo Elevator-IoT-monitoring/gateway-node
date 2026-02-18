@@ -10,57 +10,98 @@
 
 #include <ArduinoJson.h>
 
-#define FIREBASE_DATABASE_URL       "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
-#define FIREBASE_SHOULD_SEND_KEY    "sendToFirebase"
-#define FIREBASE_SENSING_DATA_ROUTE "/sensorData"
+#define FIREBASE_DATABASE_URL    "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
+#define FIREBASE_SHOULD_SEND_KEY "sendToFirebase"
 #define MS_DELAY_BETWEEN_SENSING_DATA_ACCEPTS 5000
 
-static unsigned long msTimestampLastSensingData = 0;
 static String sensingDataThatNeedsToBeWrittenToFirebase;
-static int sensingDataLastIdWrittenToFirebase = -1;
+static int sensingDataLastQueueIdWrittenToFirebase = -1;
 
-void updateFirebase()
+void CLIAddCommands();
+
+bool updateFirebase(String json, bool logStuff = true)
 {
-	if (!sensingDataThatNeedsToBeWrittenToFirebase.isEmpty())
+	auto log = [logStuff](String message)
 	{
-		JsonDocument doc;
-		DeserializationError error = deserializeJson(doc, sensingDataThatNeedsToBeWrittenToFirebase);
-		if (error)
-		{
-			Serial.printf("Failed to deserialize sensing data JSON.\n");
-			sensingDataThatNeedsToBeWrittenToFirebase = "";
-			return;
-		}
+		if (!logStuff) return;
+		Serial.printf("[%lu] (updateFirebase) %s\n", millis(), message.c_str());
+	};
 
-		bool shouldSend = doc[FIREBASE_SHOULD_SEND_KEY].is<bool>() && doc[FIREBASE_SHOULD_SEND_KEY].as<bool>() == true;
-		if (!shouldSend) return;
-
-		if (!wifi::isConnected())
-		{
-			Serial.printf("Unable to write to Firebase: Not connected to Wi-Fi.\n");
-			return;
-		}
-
-		doc.remove(FIREBASE_SHOULD_SEND_KEY);
-
-		String json;
-		serializeJson(doc, json);
-
-		bool writtenSuccessfully = firebase::write(FIREBASE_SENSING_DATA_ROUTE, object_t(json));
-
-		if (writtenSuccessfully)
-		{
-			Serial.printf("Sensing data got written to Firebase!\n");
-			sensingDataThatNeedsToBeWrittenToFirebase = "";
-		}
-		else
-		{
-			Serial.printf("Sensing data did NOT get written to Firebase...\n");
-		}
+	if (json.isEmpty())
+	{
+		log("Empty json.");
+		return false;
 	}
+
+	JsonDocument doc;
+	DeserializationError jsonError = deserializeJson(doc, json);
+	if (jsonError)
+	{
+		log("Failed to deserialize sensing data json.");
+		return false;
+	}
+
+	log("Deserialized json successfully.");
+
+	bool shouldSend = doc[FIREBASE_SHOULD_SEND_KEY].is<bool>() && doc[FIREBASE_SHOULD_SEND_KEY].as<bool>() == true;
+	if (!shouldSend) return false;
+
+	if (!wifi::isConnected())
+	{
+		log("Unable to write to Firebase: Not connected to Wi-Fi.");
+		return false;
+	}
+
+	log("Connected to Wi-Fi!");
+
+	String jsonModified;
+	doc.remove(FIREBASE_SHOULD_SEND_KEY);
+	serializeJson(doc, jsonModified);
+
+	log("Removed the '" FIREBASE_SHOULD_SEND_KEY "' field.");
+
+	String route = "/sensorData/" + String(NetClock::get().secondsSinceEpoch);
+	log("Set attempt on route: " + route);
+
+	bool setSuccess = firebase::set(route, object_t(jsonModified));
+	log("Did set succeed? " + String(setSuccess ? "Yes!" : "No..."));
+
+	return setSuccess;
 }
 
-void addCommands();
+String readCallbackForSensingNode()
+{
+	bool bmpSensorError;
+	Sensors::BMP::Data bmpSensorValue = Sensors::BMP::read(&bmpSensorError);
+
+	NetClock::Info netClockInfo = NetClock::get();
+
+	JsonDocument doc;
+	String json;
+
+	doc["bmp"]["error"]              = bmpSensorError;
+	doc["bmp"]["pressure"]           = bmpSensorValue.pressure;
+	doc["bmp"]["temperature"]        = bmpSensorValue.temperature;
+	doc["time"]["isTimeSet"]         = netClockInfo.isTimeSet;
+	doc["time"]["secondsSinceEpoch"] = netClockInfo.secondsSinceEpoch;
+	doc["lastQueueIdWritten"]        = sensingDataLastQueueIdWrittenToFirebase;
+
+	serializeJson(doc, json);
+
+	return json;
+}
+
+void writeCallbackForSensingNode(String message)
+{
+	static unsigned long msTimestampLastSensingData = 0;
+	unsigned long elapsed = millis() - msTimestampLastSensingData;
+	if (elapsed >= MS_DELAY_BETWEEN_SENSING_DATA_ACCEPTS)
+	{
+		Serial.printf("[%lu] From client: '%s'\n", millis(), message.c_str());
+		sensingDataThatNeedsToBeWrittenToFirebase = message;
+		msTimestampLastSensingData = millis();
+	}
+}
 
 void setup()
 {
@@ -76,37 +117,8 @@ void setup()
 
 	CustomBLEServer::CharacteristicConfig sensingNode;
 	sensingNode.UUID = "beefbeef-beef-beef-beef-beefbeefbeef";
-	sensingNode.readCallback = [&]()
-	{
-		bool bmpSensorError;
-		Sensors::BMP::Data bmpSensorValue = Sensors::BMP::read(&bmpSensorError);
-
-		NetClock::Info netClockInfo = NetClock::get();
-
-		JsonDocument doc;
-		doc["pressure"]["valid"] = !bmpSensorError;
-		doc["pressure"]["value"] = bmpSensorValue.pressure;
-		doc["time"]["valid"]     = netClockInfo.isTimeSet;
-		doc["time"]["value"]     = netClockInfo.secondsSinceEpoch;
-		doc["lastIdWritten"]     = sensingDataLastIdWrittenToFirebase;
-
-		String json;
-		serializeJson(doc, json);
-		return json;
-	};
-	sensingNode.writeCallback = [&](String message)
-	{
-		unsigned long elapsed = millis() - msTimestampLastSensingData;
-
-		if (elapsed >= MS_DELAY_BETWEEN_SENSING_DATA_ACCEPTS)
-		{
-			Serial.printf("[%lu] From client: '%s'\n", millis(), message.c_str());
-
-			sensingDataThatNeedsToBeWrittenToFirebase = message;
-
-			msTimestampLastSensingData = millis();
-		}
-	};
+	sensingNode.readCallback = readCallbackForSensingNode;
+	sensingNode.writeCallback = writeCallbackForSensingNode;
 
 	CustomBLEServer::setup(
 		"Elevator_Gateway_Node",
@@ -122,9 +134,9 @@ void setup()
 	SW::setup();
 	wifi::setup();
 
-	addCommands();
-
 	NetClock::setUtcOffsetInMinutes(+60);
+
+	CLIAddCommands();
 }
 
 void loop()
@@ -134,7 +146,6 @@ void loop()
 	firebase::loop();
 	FloorDetector::loop();
 	NetClock::loop();
-	Sensors::loop();
 	SW::loop();
 	wifi::loop();
 
@@ -149,11 +160,33 @@ void loop()
 		Serial.println("Switch B Pressed.");
 	}
 
-	updateFirebase();
+	if (!sensingDataThatNeedsToBeWrittenToFirebase.isEmpty())
+	{
+		if (updateFirebase(sensingDataThatNeedsToBeWrittenToFirebase, false))
+		{
+			sensingDataThatNeedsToBeWrittenToFirebase = "";
+		}
+	}
 }
 
-void addCommands()
+void CLIAddCommands()
 {
+	cli::addCommand("test", [&](CommandInfo info)
+	{
+		JsonDocument doc;
+		String json;
+
+		NetClock::Info netClockInfo = NetClock::get();
+
+		doc[FIREBASE_SHOULD_SEND_KEY]    = true;
+		doc["time"]["isTimeSet"]         = netClockInfo.isTimeSet;
+		doc["time"]["secondsSinceEpoch"] = netClockInfo.secondsSinceEpoch;
+
+		serializeJson(doc, json);
+		bool gotUpdated = updateFirebase(json);
+		Serial.printf("Got updated? %s\n", gotUpdated ? "Yes!" : "No.");
+	});
+
 	cli::addCommand("wifi", [&](CommandInfo info)
 	{
 		bool valid = false;
@@ -226,7 +259,7 @@ void addCommands()
 			case 1:
 			{
 				String route = info.arguments[0];
-				String value = firebase::read<String>(route);
+				String value = firebase::get<String>(route);
 				Serial.printf("Read from route '%s': '%s'\n", route.c_str(), value.c_str());
 				valid = true;
 				break;
@@ -235,7 +268,7 @@ void addCommands()
 			{
 				String route = info.arguments[0];
 				String value = info.arguments[1];
-				firebase::write(route, value);
+				firebase::set(route, value);
 				valid = true;
 				break;
 			}
@@ -313,5 +346,10 @@ void addCommands()
 	cli::addCommand("time", [&](CommandInfo info)
 	{
 		NetClock::stat();
+	});
+
+	cli::addCommand("ble-read", [&](CommandInfo info)
+	{
+		Serial.println(readCallbackForSensingNode());
 	});
 }
