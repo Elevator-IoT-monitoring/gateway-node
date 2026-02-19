@@ -67,7 +67,7 @@ bool updateFirebase(String json, bool logStuff = true)
 		shouldSend = false;
 	}
 
-	if (doc[FIREBASE_SHOULD_SEND_KEY].as<bool>())
+	if (!doc[FIREBASE_SHOULD_SEND_KEY].as<bool>())
 	{
 		log("Error: FIREBASE_SHOULD_SEND_KEY is not set to 'true' so will not try to send to Firebase.");
 		shouldSend = false;
