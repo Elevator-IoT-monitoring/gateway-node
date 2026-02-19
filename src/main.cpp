@@ -9,13 +9,17 @@
 #include "wifi.hpp"
 
 #include <ArduinoJson.h>
+#include <deque>
 
 #define FIREBASE_DATABASE_URL    "https://ik1332-group3-project-default-rtdb.europe-west1.firebasedatabase.app"
 #define FIREBASE_SHOULD_SEND_KEY "sendToFirebase"
 #define MS_DELAY_BETWEEN_SENSING_DATA_ACCEPTS 5000
 
-static String sensingDataThatNeedsToBeWrittenToFirebase;
-static int sensingDataLastQueueIdWrittenToFirebase = -1;
+static String             sensingDataThatNeedsToBeWrittenToFirebase =    "";
+static int                sensingDataQueueIdLastWrittenToFirebase   =    -1;
+static const size_t       sensingDataHistorySizeMax                 =    10;
+static std::deque<String> sensingDataHistory                        =    {};
+static bool               sensingDataLogStuff                       = false;
 
 void CLIAddCommands();
 
@@ -43,7 +47,38 @@ bool updateFirebase(String json, bool logStuff = true)
 
 	log("Deserialized json successfully.");
 
-	bool shouldSend = doc[FIREBASE_SHOULD_SEND_KEY].is<bool>() && doc[FIREBASE_SHOULD_SEND_KEY].as<bool>() == true;
+	bool shouldSend = true;
+
+	if (!doc["queueId"].is<int>())
+	{
+		log("Error: queueId not an integer.");
+		shouldSend = false;
+	}
+
+	if (doc["queueId"].as<int>() == sensingDataQueueIdLastWrittenToFirebase)
+	{
+		log("Error: Current queue ID is the same as the last one written to firebase. Skipping.");
+		shouldSend = false;
+	}
+
+	if (!doc[FIREBASE_SHOULD_SEND_KEY].is<bool>())
+	{
+		log("Error: FIREBASE_SHOULD_SEND_KEY not a boolean.");
+		shouldSend = false;
+	}
+
+	if (doc[FIREBASE_SHOULD_SEND_KEY].as<bool>())
+	{
+		log("Error: FIREBASE_SHOULD_SEND_KEY is not set to 'true' so will not try to send to Firebase.");
+		shouldSend = false;
+	}
+
+	if (!NetClock::get().isTimeSet)
+	{
+		log("Error: Time is not valid.");
+		shouldSend = false;
+	}
+
 	if (!shouldSend) return false;
 
 	if (!wifi::isConnected())
@@ -66,10 +101,15 @@ bool updateFirebase(String json, bool logStuff = true)
 	bool setSuccess = firebase::set(route, object_t(jsonModified));
 	log("Did set succeed? " + String(setSuccess ? "Yes!" : "No..."));
 
+	if (setSuccess)
+	{
+		sensingDataQueueIdLastWrittenToFirebase = doc["queueId"].as<int>();
+	}
+
 	return setSuccess;
 }
 
-String readCallbackForSensingNode()
+String callbackForWhenSensingNodeReads()
 {
 	bool bmpSensorError;
 	Sensors::BMP::Data bmpSensorValue = Sensors::BMP::read(&bmpSensorError);
@@ -84,23 +124,25 @@ String readCallbackForSensingNode()
 	doc["bmp"]["temperature"]        = bmpSensorValue.temperature;
 	doc["time"]["isTimeSet"]         = netClockInfo.isTimeSet;
 	doc["time"]["secondsSinceEpoch"] = netClockInfo.secondsSinceEpoch;
-	doc["lastQueueIdWritten"]        = sensingDataLastQueueIdWrittenToFirebase;
+	doc["lastQueueIdWritten"]        = sensingDataQueueIdLastWrittenToFirebase;
 
 	serializeJson(doc, json);
 
 	return json;
 }
 
-void writeCallbackForSensingNode(String message)
+void callbackForWhenSensingNodeWrites(String message)
 {
-	static unsigned long msTimestampLastSensingData = 0;
-	unsigned long elapsed = millis() - msTimestampLastSensingData;
-	if (elapsed >= MS_DELAY_BETWEEN_SENSING_DATA_ACCEPTS)
+	if (sensingDataLogStuff)
 	{
-		Serial.printf("[%lu] From client: '%s'\n", millis(), message.c_str());
-		sensingDataThatNeedsToBeWrittenToFirebase = message;
-		msTimestampLastSensingData = millis();
+		Serial.println(message);
 	}
+	if (sensingDataHistory.size() == sensingDataHistorySizeMax)
+	{
+		sensingDataHistory.pop_front();
+	}
+	sensingDataHistory.push_back(message);
+	sensingDataThatNeedsToBeWrittenToFirebase = message;
 }
 
 void setup()
@@ -117,8 +159,8 @@ void setup()
 
 	CustomBLEServer::CharacteristicConfig sensingNode;
 	sensingNode.UUID = "beefbeef-beef-beef-beef-beefbeefbeef";
-	sensingNode.readCallback = readCallbackForSensingNode;
-	sensingNode.writeCallback = writeCallbackForSensingNode;
+	sensingNode.readCallback = callbackForWhenSensingNodeReads;
+	sensingNode.writeCallback = callbackForWhenSensingNodeWrites;
 
 	CustomBLEServer::setup(
 		"Elevator_Gateway_Node",
@@ -158,11 +200,14 @@ void loop()
 	if (SW::B.newlyPressed)
 	{
 		Serial.println("Switch B Pressed.");
+
+		sensingDataLogStuff = !sensingDataLogStuff;
+		Serial.printf("sensingDataLogStuff = %s\n", sensingDataLogStuff ? "true" : "false");
 	}
 
 	if (!sensingDataThatNeedsToBeWrittenToFirebase.isEmpty())
 	{
-		if (updateFirebase(sensingDataThatNeedsToBeWrittenToFirebase, false))
+		if (updateFirebase(sensingDataThatNeedsToBeWrittenToFirebase, sensingDataLogStuff))
 		{
 			sensingDataThatNeedsToBeWrittenToFirebase = "";
 		}
@@ -185,6 +230,16 @@ void CLIAddCommands()
 		serializeJson(doc, json);
 		bool gotUpdated = updateFirebase(json);
 		Serial.printf("Got updated? %s\n", gotUpdated ? "Yes!" : "No.");
+	});
+
+	cli::addCommand("sensor-history", [&](CommandInfo info)
+	{
+		size_t index = 0;
+		for (const String &message : sensingDataHistory)
+		{
+			Serial.printf("Message[%zu]:\n", index++);
+			Serial.println(message);
+		}
 	});
 
 	cli::addCommand("wifi", [&](CommandInfo info)
@@ -350,6 +405,6 @@ void CLIAddCommands()
 
 	cli::addCommand("ble-read", [&](CommandInfo info)
 	{
-		Serial.println(readCallbackForSensingNode());
+		Serial.println(callbackForWhenSensingNodeReads());
 	});
 }
