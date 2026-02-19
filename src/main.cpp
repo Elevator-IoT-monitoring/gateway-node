@@ -15,71 +15,40 @@
 #define FIREBASE_SHOULD_SEND_KEY "sendToFirebase"
 #define MS_DELAY_BETWEEN_SENSING_DATA_ACCEPTS 5000
 
-static String             sensingDataThatNeedsToBeWrittenToFirebase =    "";
-static int                sensingDataQueueIdLastWrittenToFirebase   =    -1;
-static const size_t       sensingDataHistorySizeMax                 =    10;
-static std::deque<String> sensingDataHistory                        =    {};
-static bool               sensingDataLogStuff                       = false;
+struct SensingDataState
+{
+	struct QueueData
+	{
+		String json;
+		int queueId;
+	};
+
+	bool logStuff = false;
+	int lastQueueIdAcked = -1;
+	std::deque<QueueData> jsonFirebaseQueue;
+
+	bool updateFirebase();
+};
+
+SensingDataState sensingDataState;
 
 void CLIAddCommands();
 
-bool updateFirebase(String json, bool logStuff = true)
+bool SensingDataState::updateFirebase()
 {
-	auto log = [logStuff](String message)
+	if (jsonFirebaseQueue.empty()) return false;
+
+	auto log = [&](String message)
 	{
 		if (!logStuff) return;
 		Serial.printf("[%lu] (updateFirebase) %s\n", millis(), message.c_str());
 	};
 
-	if (json.isEmpty())
-	{
-		log("Empty json.");
-		return false;
-	}
-
-	JsonDocument doc;
-	DeserializationError jsonError = deserializeJson(doc, json);
-	if (jsonError)
-	{
-		log("Failed to deserialize sensing data json.");
-		return false;
-	}
-
-	log("Deserialized json successfully.");
-
-	bool shouldSend = true;
-
-	if (!doc["queueId"].is<int>())
-	{
-		log("Error: queueId not an integer.");
-		shouldSend = false;
-	}
-
-	if (doc["queueId"].as<int>() == sensingDataQueueIdLastWrittenToFirebase)
-	{
-		log("Error: Current queue ID is the same as the last one written to firebase. Skipping.");
-		shouldSend = false;
-	}
-
-	if (!doc[FIREBASE_SHOULD_SEND_KEY].is<bool>())
-	{
-		log("Error: FIREBASE_SHOULD_SEND_KEY not a boolean.");
-		shouldSend = false;
-	}
-
-	if (!doc[FIREBASE_SHOULD_SEND_KEY].as<bool>())
-	{
-		log("Error: FIREBASE_SHOULD_SEND_KEY is not set to 'true' so will not try to send to Firebase.");
-		shouldSend = false;
-	}
-
 	if (!NetClock::get().isTimeSet)
 	{
-		log("Error: Time is not valid.");
-		shouldSend = false;
+		log("Time is not set.");
+		return false;
 	}
-
-	if (!shouldSend) return false;
 
 	if (!wifi::isConnected())
 	{
@@ -89,21 +58,18 @@ bool updateFirebase(String json, bool logStuff = true)
 
 	log("Connected to Wi-Fi!");
 
-	String jsonModified;
-	doc.remove(FIREBASE_SHOULD_SEND_KEY);
-	serializeJson(doc, jsonModified);
-
-	log("Removed the '" FIREBASE_SHOULD_SEND_KEY "' field.");
-
 	String route = "/sensorData/" + String(NetClock::get().secondsSinceEpoch);
 	log("Set attempt on route: " + route);
 
-	bool setSuccess = firebase::set(route, object_t(jsonModified));
+	SensingDataState::QueueData front = jsonFirebaseQueue.front();
+
+	bool setSuccess = firebase::set(route, object_t(front.json));
+
 	log("Did set succeed? " + String(setSuccess ? "Yes!" : "No..."));
 
 	if (setSuccess)
 	{
-		sensingDataQueueIdLastWrittenToFirebase = doc["queueId"].as<int>();
+		jsonFirebaseQueue.pop_front();
 	}
 
 	return setSuccess;
@@ -124,25 +90,56 @@ String callbackForWhenSensingNodeReads()
 	doc["bmp"]["temperature"]        = bmpSensorValue.temperature;
 	doc["time"]["isTimeSet"]         = netClockInfo.isTimeSet;
 	doc["time"]["secondsSinceEpoch"] = netClockInfo.secondsSinceEpoch;
-	doc["lastQueueIdWritten"]        = sensingDataQueueIdLastWrittenToFirebase;
+	doc["lastQueueIdAcked"]          = sensingDataState.lastQueueIdAcked;
 
 	serializeJson(doc, json);
 
 	return json;
 }
 
-void callbackForWhenSensingNodeWrites(String message)
+void callbackForWhenSensingNodeWrites(String json)
 {
-	if (sensingDataLogStuff)
+	auto log = [&](String message)
 	{
-		Serial.println(message);
-	}
-	if (sensingDataHistory.size() == sensingDataHistorySizeMax)
+		if (!sensingDataState.logStuff) return;
+		Serial.printf("[%lu] (callbackForWhenSensingNodeWrites) %s\n", millis(), message.c_str());
+	};
+
+	log("Received: " + json);
+
+	JsonDocument doc;
+	DeserializationError jsonError = deserializeJson(doc, json);
+	if (jsonError)
 	{
-		sensingDataHistory.pop_front();
+		log("Error: Failed to deserialize sensing data json.");
+		return;
 	}
-	sensingDataHistory.push_back(message);
-	sensingDataThatNeedsToBeWrittenToFirebase = message;
+
+	int queueId = doc["queueId"].as<int>();
+
+	if (queueId == sensingDataState.lastQueueIdAcked)
+	{
+		log("Error: Queue ID is not new.");
+		return;
+	}
+
+	if (doc[FIREBASE_SHOULD_SEND_KEY].as<bool>() == false)
+	{
+		log("Error: FIREBASE_SHOULD_SEND_KEY not set to 'true'.");
+		return;
+	}
+
+	log("Current floor: " + doc["status"]["elevator"]["floor"].as<String>());
+
+	String jsonModified;
+	doc.remove(FIREBASE_SHOULD_SEND_KEY);
+	serializeJson(doc, jsonModified);
+
+	SensingDataState::QueueData queueData = { jsonModified, queueId };
+
+	sensingDataState.lastQueueIdAcked = queueId;
+
+	sensingDataState.jsonFirebaseQueue.push_back(queueData);
 }
 
 void setup()
@@ -201,44 +198,21 @@ void loop()
 	{
 		Serial.println("Switch B Pressed.");
 
-		sensingDataLogStuff = !sensingDataLogStuff;
-		Serial.printf("sensingDataLogStuff = %s\n", sensingDataLogStuff ? "true" : "false");
+		sensingDataState.logStuff = !sensingDataState.logStuff;
+		Serial.printf("sensingDataState.logStuff = %s\n", sensingDataState.logStuff ? "true" : "false");
 	}
 
-	if (!sensingDataThatNeedsToBeWrittenToFirebase.isEmpty())
-	{
-		if (updateFirebase(sensingDataThatNeedsToBeWrittenToFirebase, sensingDataLogStuff))
-		{
-			sensingDataThatNeedsToBeWrittenToFirebase = "";
-		}
-	}
+	sensingDataState.updateFirebase();
 }
 
 void CLIAddCommands()
 {
-	cli::addCommand("test", [&](CommandInfo info)
-	{
-		JsonDocument doc;
-		String json;
-
-		NetClock::Info netClockInfo = NetClock::get();
-
-		doc[FIREBASE_SHOULD_SEND_KEY]    = true;
-		doc["time"]["isTimeSet"]         = netClockInfo.isTimeSet;
-		doc["time"]["secondsSinceEpoch"] = netClockInfo.secondsSinceEpoch;
-
-		serializeJson(doc, json);
-		bool gotUpdated = updateFirebase(json);
-		Serial.printf("Got updated? %s\n", gotUpdated ? "Yes!" : "No.");
-	});
-
 	cli::addCommand("sensor-history", [&](CommandInfo info)
 	{
-		size_t index = 0;
-		for (const String &message : sensingDataHistory)
+		for (const SensingDataState::QueueData &data : sensingDataState.jsonFirebaseQueue)
 		{
-			Serial.printf("Message[%zu]:\n", index++);
-			Serial.println(message);
+			Serial.printf("Queue ID: %i\n", data.queueId);
+			Serial.println(data.json);
 		}
 	});
 
