@@ -32,7 +32,7 @@ struct SensingDataState
 	std::deque<QueueData> jsonFirebaseQueue;
 	String jsonToProcess;
 
-	bool process();
+	void process();
 	bool updateFirebase();
 };
 
@@ -81,9 +81,12 @@ bool SensingDataState::updateFirebase()
 	return setSuccess;
 }
 
-bool SensingDataState::process()
+void SensingDataState::process()
 {
-	if (jsonToProcess.isEmpty()) return false;
+	if (jsonToProcess.isEmpty()) return;
+
+	String json = jsonToProcess;
+	jsonToProcess = "";
 
 	auto log = [&](String message)
 	{
@@ -91,14 +94,14 @@ bool SensingDataState::process()
 		Serial.printf("[%lu] (processSensingData) %s\n", millis(), message.c_str());
 	};
 
-	log("Received: " + jsonToProcess);
+	log("Received: " + json);
 
 	JsonDocument doc;
-	DeserializationError jsonError = deserializeJson(doc, jsonToProcess);
+	DeserializationError jsonError = deserializeJson(doc, json);
 	if (jsonError)
 	{
 		log("Error: Failed to deserialize sensing data json.");
-		return false;
+		return;
 	}
 
 	int queueId = doc["queueId"].as<int>();
@@ -106,13 +109,13 @@ bool SensingDataState::process()
 	if (queueId == sensingDataState.lastQueueIdAcked)
 	{
 		log("Error: Queue ID is not new.");
-		return false;
+		return;
 	}
 
 	if (doc[FIREBASE_SHOULD_SEND_KEY].as<bool>() == false)
 	{
 		log("Error: FIREBASE_SHOULD_SEND_KEY not set to 'true'.");
-		return false;
+		return;
 	}
 
 	log("Current floor: " + doc["status"]["elevator"]["floor"].as<String>());
@@ -131,8 +134,6 @@ bool SensingDataState::process()
 	}
 
 	sensingDataState.jsonFirebaseQueue.push_back(queueData);
-
-	return true;
 }
 
 String prepareJsonForSensingNode()
@@ -230,10 +231,7 @@ void loop()
 
 	jsonForSensingNode = prepareJsonForSensingNode();
 
-	if (sensingDataState.process())
-	{
-		sensingDataState.jsonToProcess = "";
-	}
+	sensingDataState.process();
 	sensingDataState.updateFirebase();
 }
 
