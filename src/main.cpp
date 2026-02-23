@@ -15,6 +15,10 @@
 #define FIREBASE_SHOULD_SEND_KEY "sendToFirebase"
 #define MS_DELAY_BETWEEN_SENSING_DATA_ACCEPTS 5000
 
+#define QUEUE_MAX_SIZE 256
+
+String jsonForSensingNode;
+
 struct SensingDataState
 {
 	struct QueueData
@@ -26,7 +30,9 @@ struct SensingDataState
 	bool logStuff = false;
 	int lastQueueIdAcked = -1;
 	std::deque<QueueData> jsonFirebaseQueue;
+	String jsonToProcess;
 
+	bool process();
 	bool updateFirebase();
 };
 
@@ -75,7 +81,61 @@ bool SensingDataState::updateFirebase()
 	return setSuccess;
 }
 
-String callbackForWhenSensingNodeReads()
+bool SensingDataState::process()
+{
+	if (jsonToProcess.isEmpty()) return false;
+
+	auto log = [&](String message)
+	{
+		if (!sensingDataState.logStuff) return;
+		Serial.printf("[%lu] (processSensingData) %s\n", millis(), message.c_str());
+	};
+
+	log("Received: " + jsonToProcess);
+
+	JsonDocument doc;
+	DeserializationError jsonError = deserializeJson(doc, jsonToProcess);
+	if (jsonError)
+	{
+		log("Error: Failed to deserialize sensing data json.");
+		return false;
+	}
+
+	int queueId = doc["queueId"].as<int>();
+
+	if (queueId == sensingDataState.lastQueueIdAcked)
+	{
+		log("Error: Queue ID is not new.");
+		return false;
+	}
+
+	if (doc[FIREBASE_SHOULD_SEND_KEY].as<bool>() == false)
+	{
+		log("Error: FIREBASE_SHOULD_SEND_KEY not set to 'true'.");
+		return false;
+	}
+
+	log("Current floor: " + doc["status"]["elevator"]["floor"].as<String>());
+
+	String jsonModified;
+	doc.remove(FIREBASE_SHOULD_SEND_KEY);
+	serializeJson(doc, jsonModified);
+
+	SensingDataState::QueueData queueData = { jsonModified, queueId };
+
+	sensingDataState.lastQueueIdAcked = queueId;
+
+	if (sensingDataState.jsonFirebaseQueue.size() == QUEUE_MAX_SIZE)
+	{
+		sensingDataState.jsonFirebaseQueue.pop_front();
+	}
+
+	sensingDataState.jsonFirebaseQueue.push_back(queueData);
+
+	return true;
+}
+
+String prepareJsonForSensingNode()
 {
 	bool bmpSensorError;
 	Sensors::BMP::Data bmpSensorValue = Sensors::BMP::read(&bmpSensorError);
@@ -97,49 +157,15 @@ String callbackForWhenSensingNodeReads()
 	return json;
 }
 
+String callbackForWhenSensingNodeReads()
+{
+	return jsonForSensingNode;
+}
+
 void callbackForWhenSensingNodeWrites(String json)
 {
-	auto log = [&](String message)
-	{
-		if (!sensingDataState.logStuff) return;
-		Serial.printf("[%lu] (callbackForWhenSensingNodeWrites) %s\n", millis(), message.c_str());
-	};
-
-	log("Received: " + json);
-
-	JsonDocument doc;
-	DeserializationError jsonError = deserializeJson(doc, json);
-	if (jsonError)
-	{
-		log("Error: Failed to deserialize sensing data json.");
-		return;
-	}
-
-	int queueId = doc["queueId"].as<int>();
-
-	if (queueId == sensingDataState.lastQueueIdAcked)
-	{
-		log("Error: Queue ID is not new.");
-		return;
-	}
-
-	if (doc[FIREBASE_SHOULD_SEND_KEY].as<bool>() == false)
-	{
-		log("Error: FIREBASE_SHOULD_SEND_KEY not set to 'true'.");
-		return;
-	}
-
-	log("Current floor: " + doc["status"]["elevator"]["floor"].as<String>());
-
-	String jsonModified;
-	doc.remove(FIREBASE_SHOULD_SEND_KEY);
-	serializeJson(doc, jsonModified);
-
-	SensingDataState::QueueData queueData = { jsonModified, queueId };
-
-	sensingDataState.lastQueueIdAcked = queueId;
-
-	sensingDataState.jsonFirebaseQueue.push_back(queueData);
+	if (!sensingDataState.jsonToProcess.isEmpty()) return;
+	sensingDataState.jsonToProcess = json;
 }
 
 void setup()
@@ -202,11 +228,22 @@ void loop()
 		Serial.printf("sensingDataState.logStuff = %s\n", sensingDataState.logStuff ? "true" : "false");
 	}
 
+	jsonForSensingNode = prepareJsonForSensingNode();
+
+	if (sensingDataState.process())
+	{
+		sensingDataState.jsonToProcess = "";
+	}
 	sensingDataState.updateFirebase();
 }
 
 void CLIAddCommands()
 {
+	cli::addCommand("heap", [&](CommandInfo info)
+	{
+		Serial.printf("Free heap: %u\n", ESP.getFreeHeap());
+	});
+
 	cli::addCommand("sensor-history", [&](CommandInfo info)
 	{
 		for (const SensingDataState::QueueData &data : sensingDataState.jsonFirebaseQueue)
@@ -214,6 +251,7 @@ void CLIAddCommands()
 			Serial.printf("Queue ID: %i\n", data.queueId);
 			Serial.println(data.json);
 		}
+		Serial.printf("History size: %zu\n", sensingDataState.jsonFirebaseQueue.size());
 	});
 
 	cli::addCommand("wifi", [&](CommandInfo info)

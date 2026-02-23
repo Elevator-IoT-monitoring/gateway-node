@@ -31,14 +31,16 @@ void NetClock::setUtcOffsetInMinutes(unsigned minutes)
 
 NetClock::Info NetClock::get()
 {
-	return {
-		timeClient.isTimeSet(),
-		timeClient.getHours(),
-		timeClient.getMinutes(),
-		timeClient.getSeconds(),
-		timeClient.getFormattedTime(),
-		timeClient.getEpochTime()
-	};
+	Info info;
+
+	info.isTimeSet         = timeClient.isTimeSet       ();
+	info.hours             = timeClient.getHours        ();
+	info.minutes           = timeClient.getMinutes      ();
+	info.seconds           = timeClient.getSeconds      ();
+	info.formatted         = timeClient.getFormattedTime();
+	info.secondsSinceEpoch = timeClient.getEpochTime    ();
+
+	return info;
 }
 
 void NetClock::stat()
